@@ -1,0 +1,1472 @@
+<title>Tri-Play Spin Lab</title>
+
+<style>
+/* ==========================================================================
+   TRI-PLAY SPIN LAB
+   A playable timing prototype: spin -> marker -> points -> tier -> bocce bonus.
+
+   Design direction: Lotería card printing, not Vegas. Cheap offset ink on
+   cream card stock — cadmium red, chrome yellow, cobalt, over warm black
+   keylines. Committed single theme; every colour painted explicitly so the
+   page holds on any host background.
+   ========================================================================== */
+
+:root {
+  /* Ink & stock */
+  --ink:        #14100E;   /* warm near-black — the press ink */
+  --ink-2:      #1F1714;   /* raised ink */
+  --oxblood:    #2B1417;   /* panel ground */
+  --keyline:    #3A2A24;   /* hairline rules */
+  --stock:      #F2E4C9;   /* cream card stock */
+  --stock-dim:  #C9B79A;   /* aged stock */
+
+  /* Card inks */
+  --cadmium:    #D6321E;   /* primary action */
+  --cadmium-lo: #8E1F12;
+  --chrome:     #F2B10E;   /* the win colour */
+  --chrome-lo:  #7A5705;
+  --cobalt:     #2E6E9E;   /* the control surface */
+  --verde:      #2E7D5B;   /* tier / positive */
+
+  /* Text, biased warm rather than neutral grey */
+  --text:       #F0E3D2;
+  --text-dim:   #A8968A;
+  --text-mute:  #6E5F57;
+
+  /* Type roles */
+  --display: Georgia, "Iowan Old Style", "Palatino Linotype", "Book Antiqua", serif;
+  --ui: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --data: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+
+  --r: 4px;
+  --r-lg: 10px;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  background: var(--ink);
+  color: var(--text);
+  font-family: var(--ui);
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  display: flex;
+  justify-content: center;
+  min-height: 100vh;
+  /* Press-sheet texture: faint warm grain so flat ink doesn't read as flat CSS */
+  background-image:
+    radial-gradient(circle at 20% 10%, rgba(214, 50, 30, 0.10), transparent 55%),
+    radial-gradient(circle at 85% 80%, rgba(46, 110, 158, 0.10), transparent 55%);
+  background-attachment: fixed;
+}
+
+/* ---------- Phone column ------------------------------------------------ */
+
+.phone {
+  width: 100%;
+  max-width: 390px;
+  min-height: 100vh;
+  background: var(--ink);
+  border-left: 1px solid var(--keyline);
+  border-right: 1px solid var(--keyline);
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  overflow: hidden;
+}
+
+/* ---------- Masthead ---------------------------------------------------- */
+
+.masthead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--keyline);
+  background: var(--ink-2);
+}
+.wordmark {
+  font-family: var(--display);
+  font-weight: 700;
+  font-size: 17px;
+  letter-spacing: 0.02em;
+  color: var(--stock);
+  line-height: 1;
+}
+.wordmark b { color: var(--cadmium); font-weight: 700; }
+.wordmark small {
+  display: block;
+  font-family: var(--data);
+  font-size: 8px;
+  letter-spacing: 0.22em;
+  color: var(--text-mute);
+  margin-top: 3px;
+  font-weight: 400;
+}
+
+.credits {
+  font-family: var(--data);
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--chrome);
+  font-variant-numeric: tabular-nums;
+  background: #000;
+  border: 1px solid var(--chrome-lo);
+  border-radius: var(--r);
+  padding: 5px 10px;
+  line-height: 1;
+  white-space: nowrap;
+}
+.credits span {
+  display: block;
+  font-size: 7px;
+  letter-spacing: 0.2em;
+  color: var(--text-mute);
+  font-weight: 400;
+  margin-top: 3px;
+}
+
+.tune-btn {
+  font-family: var(--data);
+  font-size: 9px;
+  letter-spacing: 0.14em;
+  color: var(--cobalt);
+  background: transparent;
+  border: 1px solid var(--cobalt);
+  border-radius: var(--r);
+  padding: 8px 7px;
+  cursor: pointer;
+  line-height: 1;
+}
+.tune-btn:hover { background: rgba(46, 110, 158, 0.16); }
+
+/* ---------- Tier rail --------------------------------------------------- */
+
+.tier-rail { padding: 10px 16px 12px; border-bottom: 1px solid var(--keyline); }
+.tier-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  font-family: var(--data);
+  font-size: 9px;
+  letter-spacing: 0.16em;
+  color: var(--text-mute);
+  margin-bottom: 6px;
+}
+.tier-name { color: var(--chrome); font-weight: 700; }
+.tier-count { font-variant-numeric: tabular-nums; color: var(--text-dim); }
+.tier-track {
+  height: 7px;
+  background: #000;
+  border: 1px solid var(--keyline);
+  border-radius: 999px;
+  overflow: hidden;
+}
+.tier-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, var(--verde), var(--chrome));
+  transition: width 420ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* ---------- Reels ------------------------------------------------------- */
+
+.reels {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  padding: 14px 16px;
+  background: var(--oxblood);
+  border-bottom: 1px solid var(--keyline);
+}
+
+/* A Lotería card: cream stock, heavy keyline, numbered corner, named foot. */
+.card {
+  position: relative;
+  aspect-ratio: 3 / 4;
+  background: var(--stock);
+  border: 2px solid #000;
+  border-radius: var(--r);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  overflow: hidden;
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.55);
+}
+.card::after {
+  /* inner keyline, the way a printed card frames its art */
+  content: "";
+  position: absolute;
+  inset: 3px;
+  border: 1px solid rgba(0, 0, 0, 0.35);
+  border-radius: 2px;
+  pointer-events: none;
+}
+.card .glyph { font-size: 30px; line-height: 1; }
+.card .name {
+  font-family: var(--display);
+  font-size: 9px;
+  font-weight: 700;
+  color: #1A1210;
+  letter-spacing: 0.01em;
+  text-align: center;
+  padding: 0 2px;
+}
+.card .num {
+  position: absolute;
+  top: 3px;
+  left: 5px;
+  font-family: var(--data);
+  font-size: 8px;
+  color: rgba(0, 0, 0, 0.45);
+}
+.card.is-rolling .glyph { animation: roll 90ms steps(1) infinite; }
+@keyframes roll {
+  0%   { transform: translateY(0);     opacity: 1; }
+  50%  { transform: translateY(-26px); opacity: 0.15; }
+  51%  { transform: translateY(26px);  opacity: 0.15; }
+  100% { transform: translateY(0);     opacity: 1; }
+}
+.card.is-locked { animation: lock-in 200ms cubic-bezier(0.2, 0.9, 0.2, 1); }
+@keyframes lock-in {
+  0%   { transform: translateY(-7px) scale(1.05); }
+  100% { transform: none; }
+}
+
+/* ---------- Board ------------------------------------------------------- */
+
+.board-wrap { padding: 14px 16px 10px; position: relative; }
+.board-label {
+  font-family: var(--data);
+  font-size: 9px;
+  letter-spacing: 0.16em;
+  color: var(--text-mute);
+  margin-bottom: 8px;
+  display: flex;
+  justify-content: space-between;
+}
+.board {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 5px;
+  position: relative;
+}
+.cell {
+  position: relative;
+  aspect-ratio: 1;
+  background: var(--stock);
+  border: 1.5px solid #000;
+  border-radius: 3px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 20px;
+  line-height: 1;
+  transition: box-shadow 220ms ease-out;
+}
+/* Ring value is real information: centre cells are worth more, so they are
+   printed differently rather than merely coloured. */
+.cell[data-ring="1"] { background: #EAD9BA; }
+.cell[data-ring="0"] { background: #E2CDA6; box-shadow: inset 0 0 0 2px rgba(214, 50, 30, 0.35); }
+
+.cell .stamp {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 2px;
+  background: rgba(214, 50, 30, 0.90);
+  color: var(--stock);
+  font-family: var(--data);
+  font-size: 12px;
+  font-weight: 700;
+  opacity: 0;
+  transform: scale(0.4);
+  transition: opacity 160ms, transform 220ms cubic-bezier(0.2, 1.4, 0.3, 1);
+}
+.cell.is-marked .stamp { opacity: 1; transform: scale(1); }
+.cell.is-locked .stamp { background: rgba(242, 177, 14, 0.95); color: #1A1210; }
+.cell.is-hot { box-shadow: 0 0 0 3px var(--chrome), 0 0 18px rgba(242, 177, 14, 0.6); }
+
+/* The bocce ball that arcs from the reels onto its cell. */
+.ball {
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 32% 30%, #FFF3DC, var(--cadmium) 62%, var(--cadmium-lo));
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.6);
+  pointer-events: none;
+  z-index: 6;
+}
+
+/* Points pop */
+.pop {
+  position: absolute;
+  font-family: var(--display);
+  font-weight: 700;
+  font-size: 22px;
+  color: var(--chrome);
+  text-shadow: 0 2px 0 #000, 0 0 14px rgba(242, 177, 14, 0.7);
+  pointer-events: none;
+  z-index: 7;
+  animation: pop-up 900ms cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
+}
+@keyframes pop-up {
+  0%   { opacity: 0; transform: translate(-50%, 0) scale(0.7); }
+  22%  { opacity: 1; transform: translate(-50%, -14px) scale(1.12); }
+  100% { opacity: 0; transform: translate(-50%, -46px) scale(1); }
+}
+
+/* ---------- Deck / spin ------------------------------------------------- */
+
+.deck {
+  margin-top: auto;
+  padding: 12px 16px 18px;
+  border-top: 1px solid var(--keyline);
+  background: var(--ink-2);
+}
+.status {
+  font-family: var(--data);
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  color: var(--text-mute);
+  text-align: center;
+  min-height: 14px;
+  margin-bottom: 9px;
+}
+.spin {
+  width: 100%;
+  padding: 15px;
+  font-family: var(--display);
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #FFF3E2;
+  background: linear-gradient(180deg, #E8391F, var(--cadmium) 55%, var(--cadmium-lo));
+  border: 2px solid #000;
+  border-radius: var(--r-lg);
+  box-shadow: 0 4px 0 #5E1409, 0 8px 18px rgba(0, 0, 0, 0.5);
+  cursor: pointer;
+  transition: transform 80ms ease-out, box-shadow 80ms ease-out, filter 150ms;
+}
+.spin:active:not(:disabled),
+.spin.is-pressed {
+  transform: translateY(3px);
+  box-shadow: 0 1px 0 #5E1409, 0 3px 10px rgba(0, 0, 0, 0.5);
+}
+.spin:disabled { filter: saturate(0.45) brightness(0.7); cursor: progress; }
+.claim {
+  width: 100%;
+  margin-top: 9px;
+  padding: 12px;
+  font-family: var(--display);
+  font-size: 15px;
+  font-weight: 700;
+  color: #12241C;
+  background: linear-gradient(180deg, #3FA57A, var(--verde));
+  border: 2px solid #000;
+  border-radius: var(--r-lg);
+  box-shadow: 0 4px 0 #17402F;
+  cursor: pointer;
+}
+.claim[hidden] { display: none; }
+.claim:active { transform: translateY(3px); box-shadow: 0 1px 0 #17402F; }
+
+.spin small {
+  display: block;
+  font-family: var(--data);
+  font-size: 9px;
+  font-weight: 400;
+  letter-spacing: 0.18em;
+  opacity: 0.75;
+  margin-top: 3px;
+}
+
+/* ---------- Overlays ---------------------------------------------------- */
+
+.overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  background: rgba(10, 7, 6, 0.96);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 20px;
+  text-align: center;
+}
+.overlay[hidden] { display: none; }
+.overlay-kicker {
+  font-family: var(--data);
+  font-size: 9px;
+  letter-spacing: 0.28em;
+  color: var(--cadmium);
+}
+.overlay-title {
+  font-family: var(--display);
+  font-size: 30px;
+  font-weight: 700;
+  line-height: 1.05;
+  color: var(--chrome);
+  text-wrap: balance;
+  text-shadow: 0 3px 0 #000;
+}
+.overlay-body { font-size: 13px; color: var(--text-dim); max-width: 30ch; }
+
+/* Bocce court */
+.target {
+  position: relative;
+  width: 210px;
+  height: 210px;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle,
+      var(--cadmium) 0 12%,
+      var(--stock) 12% 30%,
+      var(--cobalt) 30% 56%,
+      var(--stock) 56% 78%,
+      #6B4A2E 78% 100%);
+  border: 3px solid #000;
+  box-shadow: inset 0 0 30px rgba(0, 0, 0, 0.5), 0 10px 28px rgba(0, 0, 0, 0.6);
+}
+.target .pin {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 32% 30%, #FFF, #DDD 60%, #999);
+  border: 1px solid #000;
+  transform: translate(-50%, -50%);
+  z-index: 3;
+}
+.target .thrown {
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 32% 30%, #FFF3DC, var(--verde) 62%, #17402F);
+  border: 1px solid #000;
+  transform: translate(-50%, -50%);
+  z-index: 2;
+}
+
+/* Accuracy meter — one tap per throw. Centre band is the bullseye. */
+.meter {
+  position: relative;
+  width: 100%;
+  max-width: 260px;
+  height: 26px;
+  background: #000;
+  border: 2px solid var(--keyline);
+  border-radius: var(--r);
+  overflow: hidden;
+}
+.meter-zones { position: absolute; inset: 0; display: flex; }
+.meter-zones i {
+  flex: 1;
+  border-right: 1px solid rgba(0, 0, 0, 0.5);
+}
+/* Each zone is painted as the court band it lands you in. */
+.meter-zones i:nth-child(1), .meter-zones i:nth-child(7) { background: #6B4A2E; }  /* outer  */
+.meter-zones i:nth-child(2), .meter-zones i:nth-child(6) { background: var(--stock); } /* mid */
+.meter-zones i:nth-child(3), .meter-zones i:nth-child(5) { background: var(--cobalt); } /* inner */
+.meter-zones i:nth-child(4) { background: var(--cadmium); }                        /* bull  */
+.meter-needle {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  width: 3px;
+  background: #FFF;
+  box-shadow: 0 0 8px #FFF;
+  left: 0;
+  z-index: 2;
+}
+.throws {
+  display: flex;
+  gap: 6px;
+  font-family: var(--data);
+  font-size: 10px;
+  letter-spacing: 0.16em;
+  color: var(--text-dim);
+  align-items: center;
+}
+.throws b { color: var(--chrome); font-variant-numeric: tabular-nums; }
+
+.btn {
+  font-family: var(--display);
+  font-size: 16px;
+  font-weight: 700;
+  color: #FFF3E2;
+  background: linear-gradient(180deg, #E8391F, var(--cadmium) 55%, var(--cadmium-lo));
+  border: 2px solid #000;
+  border-radius: var(--r-lg);
+  padding: 13px 30px;
+  cursor: pointer;
+  box-shadow: 0 4px 0 #5E1409;
+}
+.btn:active { transform: translateY(3px); box-shadow: 0 1px 0 #5E1409; }
+.btn.ghost {
+  background: transparent;
+  color: var(--text-dim);
+  border-color: var(--keyline);
+  box-shadow: none;
+  font-family: var(--data);
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  padding: 10px 20px;
+}
+.btn.ghost:active { transform: none; }
+
+/* ---------- Director's drawer ------------------------------------------ */
+/* Deliberately not of the game's world: this is the studio's control
+   surface, so it is cobalt and monospace where the game is ink and serif. */
+
+.drawer {
+  position: absolute;
+  left: 0; right: 0; bottom: 0;
+  z-index: 30;
+  max-height: 82%;
+  overflow-y: auto;
+  background: #0B1119;
+  border-top: 2px solid var(--cobalt);
+  transform: translateY(100%);
+  transition: transform 280ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  font-family: var(--data);
+}
+.drawer.is-open { transform: none; }
+.drawer-head {
+  position: sticky;
+  top: 0;
+  background: #0B1119;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 11px 14px;
+  border-bottom: 1px solid #1B2A3A;
+  font-size: 10px;
+  letter-spacing: 0.2em;
+  color: var(--cobalt);
+}
+.drawer-close {
+  background: none; border: none; color: var(--text-dim);
+  font-family: var(--data); font-size: 15px; cursor: pointer; line-height: 1;
+}
+.drawer-body { padding: 12px 14px 22px; display: flex; flex-direction: column; gap: 16px; }
+.group-label {
+  font-size: 9px;
+  letter-spacing: 0.2em;
+  color: #4E6478;
+  margin-bottom: 8px;
+}
+.knob { margin-bottom: 11px; }
+.knob-top {
+  display: flex; justify-content: space-between;
+  font-size: 10px; color: #8FA7BC; margin-bottom: 4px;
+}
+.knob-top b { color: var(--chrome); font-variant-numeric: tabular-nums; }
+.knob input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 18px;
+  background: transparent;
+  cursor: pointer;
+}
+.knob input[type="range"]::-webkit-slider-runnable-track {
+  height: 4px; background: #16222F; border-radius: 2px;
+}
+.knob input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none;
+  width: 15px; height: 15px; margin-top: -5.5px;
+  border-radius: 50%; background: var(--cobalt); border: 1px solid #0B1119;
+}
+.knob input[type="range"]::-moz-range-track {
+  height: 4px; background: #16222F; border-radius: 2px;
+}
+.knob input[type="range"]::-moz-range-thumb {
+  width: 14px; height: 14px; border: 1px solid #0B1119;
+  border-radius: 50%; background: var(--cobalt);
+}
+
+.switch {
+  display: flex; align-items: center; justify-content: space-between;
+  font-size: 11px; color: #8FA7BC;
+  padding: 7px 0; border-bottom: 1px solid #16222F;
+}
+.switch input { accent-color: var(--cobalt); width: 17px; height: 17px; }
+
+/* Timing ruler — you cannot tune a rhythm you cannot see. */
+.ruler { display: flex; flex-direction: column; gap: 4px; }
+.ruler-row { display: grid; grid-template-columns: 62px 1fr 44px; align-items: center; gap: 6px; font-size: 9px; }
+.ruler-name { color: #8FA7BC; letter-spacing: 0.08em; }
+.ruler-track { position: relative; height: 11px; background: #060A0F; border: 1px solid #16222F; }
+.ruler-bar { position: absolute; top: 0; bottom: 0; border-radius: 1px; }
+.ruler-ms { color: var(--chrome); text-align: right; font-variant-numeric: tabular-nums; }
+.ruler-total { font-size: 9px; color: #4E6478; letter-spacing: 0.12em; text-align: right; margin-top: 2px; }
+
+.payload {
+  background: #060A0F;
+  border: 1px solid #16222F;
+  border-radius: var(--r);
+  padding: 9px;
+  font-size: 9.5px;
+  line-height: 1.55;
+  color: #7FB3D5;
+  white-space: pre;
+  overflow-x: auto;
+}
+.note { font-size: 9.5px; line-height: 1.6; color: #56708A; }
+.note code { color: var(--chrome); }
+
+/* ---------- Particles --------------------------------------------------- */
+
+.particle {
+  position: absolute;
+  width: 5px;
+  height: 5px;
+  border-radius: 1px;
+  pointer-events: none;
+  z-index: 25;
+  animation: fly var(--life, 1000ms) cubic-bezier(0.15, 0.75, 0.25, 1) forwards;
+}
+@keyframes fly {
+  from { opacity: 1; transform: translate(-50%, -50%) rotate(0deg) scale(1); }
+  to {
+    opacity: 0;
+    transform: translate(calc(-50% + var(--dx)), calc(-50% + var(--dy)))
+               rotate(var(--spin)) scale(0.8);
+  }
+}
+
+.shake { animation: shake 300ms ease-in-out; }
+@keyframes shake {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  25% { transform: translate3d(-4px, 2px, 0); }
+  50% { transform: translate3d(4px, -2px, 0); }
+  75% { transform: translate3d(-2px, 1px, 0); }
+}
+
+.sr-only {
+  position: absolute; width: 1px; height: 1px; padding: 0;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+
+:focus-visible { outline: 2px solid var(--chrome); outline-offset: 2px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .card.is-rolling .glyph,
+  .card.is-locked,
+  .pop, .particle, .shake { animation: none !important; }
+  .tier-fill, .cell .stamp, .spin { transition: none !important; }
+  .particle { display: none; }
+}
+</style>
+
+<div class="phone" id="phone">
+
+  <header class="masthead">
+    <div class="wordmark">TRI<b>·</b>PLAY<small>SPIN LAB</small></div>
+    <div class="credits" id="credits">30<span>CREDITS</span></div>
+    <button class="tune-btn" id="tuneBtn" aria-expanded="false">TUNE</button>
+  </header>
+
+  <section class="tier-rail">
+    <div class="tier-head">
+      <span class="tier-name" id="tierName">BRONZE</span>
+      <span class="tier-count" id="tierCount">0 / 100 PTS</span>
+    </div>
+    <div class="tier-track"><div class="tier-fill" id="tierFill"></div></div>
+  </section>
+
+  <section class="reels" id="reels" aria-hidden="true"></section>
+
+  <section class="board-wrap">
+    <div class="board-label">
+      <span>LOTERÍA BOARD</span>
+      <span id="boardStat">0 MARKED</span>
+    </div>
+    <div class="board" id="board"></div>
+  </section>
+
+  <footer class="deck">
+    <div class="status" id="status">TAP TO THROW</div>
+    <button class="spin" id="spinBtn">
+      Spin
+      <small>3 CREDITS</small>
+    </button>
+    <button class="claim" id="claimBtn" hidden>Claim 30 Free Credits</button>
+  </footer>
+
+  <!-- Bocce bonus -->
+  <div class="overlay" id="bonus" hidden>
+    <div class="overlay-kicker" id="bonusKicker">TIER UNLOCKED</div>
+    <h2 class="overlay-title" id="bonusTitle">Bocce Arena</h2>
+    <div class="target" id="target">
+      <span class="pin" style="left:50%; top:50%;"></span>
+    </div>
+    <div class="throws"><span>THROWS LEFT</span> <b id="throwsLeft">5</b></div>
+    <div class="meter" id="meter">
+      <div class="meter-zones">
+        <i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+      </div>
+      <div class="meter-needle" id="needle"></div>
+    </div>
+    <button class="btn" id="throwBtn">Throw</button>
+    <div class="overlay-body" id="bonusBody">Stop the needle in the red to hit the pin.</div>
+  </div>
+
+  <!-- Chain explode -->
+  <div class="overlay" id="chain" hidden>
+    <div class="overlay-kicker">CHAIN TRIGGERED</div>
+    <h2 class="overlay-title" id="chainTitle">Explode!</h2>
+    <div class="overlay-body" id="chainBody">Three free spins, every marker loaded.</div>
+    <button class="btn" id="chainBtn">Run Free Spins</button>
+  </div>
+
+  <!-- Director's drawer -->
+  <aside class="drawer" id="drawer" aria-label="Timing and effect controls">
+    <div class="drawer-head">
+      <span>DIRECTOR'S DRAWER</span>
+      <button class="drawer-close" id="drawerClose" aria-label="Close controls">✕</button>
+    </div>
+    <div class="drawer-body">
+
+      <div>
+        <div class="group-label">PACING (MS)</div>
+        <div class="knob">
+          <div class="knob-top"><span>Suspense before first reel</span><b id="vSuspense">700</b></div>
+          <input type="range" id="kSuspense" min="200" max="1600" step="50" value="700">
+        </div>
+        <div class="knob">
+          <div class="knob-top"><span>Stagger between reels</span><b id="vStagger">140</b></div>
+          <input type="range" id="kStagger" min="0" max="400" step="10" value="140">
+        </div>
+        <div class="knob">
+          <div class="knob-top"><span>Ball arc to board</span><b id="vArc">520</b></div>
+          <input type="range" id="kArc" min="150" max="1200" step="20" value="520">
+        </div>
+        <div class="knob">
+          <div class="knob-top"><span>Hold before tier fills</span><b id="vHold">260</b></div>
+          <input type="range" id="kHold" min="0" max="900" step="20" value="260">
+        </div>
+      </div>
+
+      <div>
+        <div class="group-label">EFFECT BUDGET</div>
+        <div class="knob">
+          <div class="knob-top"><span>Particle intensity</span><b id="vParticles">100%</b></div>
+          <input type="range" id="kParticles" min="0" max="200" step="10" value="100">
+        </div>
+        <label class="switch"><span>Sound</span><input type="checkbox" id="kSound"></label>
+        <label class="switch"><span>Haptics (mobile)</span><input type="checkbox" id="kHaptics" checked></label>
+        <label class="switch"><span>Reduced motion</span><input type="checkbox" id="kReduced"></label>
+      </div>
+
+      <div>
+        <div class="group-label">LAST ROUND — MEASURED</div>
+        <div class="ruler" id="ruler"></div>
+        <div class="ruler-total" id="rulerTotal">no round yet</div>
+      </div>
+
+      <div>
+        <div class="group-label">LAST ROUND — SERVER PAYLOAD</div>
+        <div class="payload" id="payload">tap Spin to resolve a round</div>
+        <p class="note" style="margin-top:8px;">
+          Ring points are <code>25 / 12 / 5</code> (centre / mid / outer), which
+          puts the first tier about 9 spins away — one daily claim. At the
+          sketched <code>5 / 3 / 1</code> it was 41 spins, or 123 credits, so a
+          free player would wait four days to see a bonus round at all.
+        </p>
+        <p class="note" style="margin-top:8px;">
+          The outcome is decided in full before a single pixel moves, then the
+          animation only presents it — the same contract your server-authoritative
+          build needs. Swap <code>resolveSpin()</code> for
+          <code>POST /api/game/spin</code> and nothing else changes.
+        </p>
+      </div>
+
+      <div>
+        <div class="group-label">AUDIO HOOKS</div>
+        <div class="payload" id="sfxList"></div>
+        <p class="note" style="margin-top:8px;">
+          Cues are synthesised so this file needs no assets. Point each
+          <code>file</code> at a real buffer and swap the body of
+          <code>cue()</code> to ship the designed pack.
+        </p>
+      </div>
+
+    </div>
+  </aside>
+
+  <p class="sr-only" id="live" role="status" aria-live="polite"></p>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  /* =====================================================================
+     1. TUNABLES — every number that decides how the game feels
+     ===================================================================== */
+
+  const T = {
+    pressMs:    80,    // button press dip
+    suspenseMs: 700,   // tap -> first reel stops
+    staggerMs:  140,   // between reel stops
+    arcMs:      520,   // ball flight onto the board
+    holdMs:     260,   // beat between points pop and tier fill
+  };
+
+  const FX = { particles: 1.0, sound: false, haptics: true, reduced: false };
+
+  const ECON = { costPerSpin: 3, startingCredits: 30, dailyCredits: 30 };
+
+  /* Points by ring: centre, mid, outer. These decide whether the first tier is
+     one daily allowance away or four — see the note in the drawer. */
+  const RING_POINTS = [25, 12, 5];
+
+  /* Credits per bonus throw, before the ring multiplier (×10 / ×5 / ×2 / ×1).
+     At 3 the average bonus roughly repays the ~30 credits spent reaching it —
+     a placeholder until the 1M-spin simulation sets it against a real target.
+     At 20 it paid 280 credits for four throws, which makes the store pointless. */
+  const BONUS_BASE = 3;
+  const TIERS = [
+    { name: 'BRONZE',  at: 0,   next: 100 },
+    { name: 'SILVER',  at: 100, next: 250 },
+    { name: 'GOLD',    at: 250, next: 500 },
+    { name: 'EXPLODE', at: 500, next: 500 },
+  ];
+
+  /* Lotería deck. Placeholder glyphs — swap for real card art. */
+  const DECK = [
+    { n: 1,  g: '🐓', name: 'El Gallo'    },
+    { n: 7,  g: '🌙', name: 'La Luna'     },
+    { n: 11, g: '🧜', name: 'La Sirena'   },
+    { n: 46, g: '☀️', name: 'El Sol'      },
+    { n: 20, g: '👑', name: 'La Corona'   },
+    { n: 27, g: '❤️', name: 'El Corazón'  },
+    { n: 30, g: '⭐', name: 'La Estrella' },
+    { n: 40, g: '🌵', name: 'El Nopal'    },
+  ];
+
+  /* =====================================================================
+     2. AUDIO — synthesised, with the file each cue stands in for
+     ===================================================================== */
+
+  const SFX = {
+    tap:        'ui/tap.wav',
+    suspense:   'sfx/suspense_loop.mp3',
+    reelStop:   'sfx/reel_stop_1.wav',
+    ballLand:   'sfx/ball_land.wav',
+    winSmall:   'sfx/win_small.wav',
+    winBig:     'sfx/win_big.wav',
+    bonusEnter: 'sfx/bonus_enter.wav',
+    bullseye:   'sfx/bullseye_explosion.wav',
+  };
+
+  let ac = null;
+  function audio() {
+    if (!FX.sound) return null;
+    const Ctor = window.AudioContext || window.webkitAudioContext;
+    if (!Ctor) return null;
+    if (!ac) ac = new Ctor();
+    if (ac.state === 'suspended') ac.resume();
+    return ac;
+  }
+
+  function tone(ctx, freq, at, dur, type, gain, slideTo) {
+    const osc = ctx.createOscillator();
+    const amp = ctx.createGain();
+    const t0 = ctx.currentTime + at;
+    osc.type = type || 'triangle';
+    osc.frequency.setValueAtTime(freq, t0);
+    if (slideTo) osc.frequency.linearRampToValueAtTime(slideTo, t0 + dur);
+    amp.gain.setValueAtTime(0.0001, t0);
+    amp.gain.exponentialRampToValueAtTime(gain || 0.08, t0 + 0.012);
+    amp.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    osc.connect(amp).connect(ctx.destination);
+    osc.start(t0);
+    osc.stop(t0 + dur + 0.03);
+  }
+
+  function cue(name, arg) {
+    const ctx = audio();
+    if (!ctx) return;
+    if (name === 'tap') {
+      tone(ctx, 880, 0, 0.05, 'square', 0.05);
+      if (arg > 0) tone(ctx, 150, 0.05, arg / 1000, 'sawtooth', 0.03, 480);
+    } else if (name === 'reelStop') {
+      tone(ctx, 520 + (arg || 0) * 110, 0, 0.07, 'square', 0.05);
+    } else if (name === 'ballLand') {
+      tone(ctx, 210, 0, 0.11, 'sine', 0.07, 120);
+    } else if (name === 'winSmall') {
+      tone(ctx, 587.33, 0, 0.16, 'triangle', 0.07);
+      tone(ctx, 783.99, 0.07, 0.2, 'triangle', 0.06);
+    } else if (name === 'winBig') {
+      [523.25, 659.25, 783.99, 1046.5].forEach(function (f, i) {
+        tone(ctx, f, i * 0.08, 0.45 - i * 0.04, 'triangle', 0.085);
+      });
+    } else if (name === 'bonusEnter') {
+      tone(ctx, 220, 0, 0.55, 'sawtooth', 0.06, 880);
+      tone(ctx, 440, 0.1, 0.5, 'triangle', 0.06);
+    } else if (name === 'bullseye') {
+      [523.25, 698.46, 880, 1174.66, 1568].forEach(function (f, i) {
+        tone(ctx, f, i * 0.07, 0.6 - i * 0.05, 'triangle', 0.09);
+      });
+      tone(ctx, 70, 0, 0.5, 'sine', 0.12, 40);
+    }
+  }
+
+  function buzz(pattern) {
+    if (!FX.haptics || reduced() || !navigator.vibrate) return;
+    navigator.vibrate(pattern);
+  }
+
+  function reduced() {
+    return FX.reduced ||
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  }
+
+  /* =====================================================================
+     3. "SERVER" — the whole round is decided here, before anything moves
+     ===================================================================== */
+
+  let roundSeq = 0;
+
+  function ringOf(idx) {
+    const r = Math.floor(idx / 5), c = idx % 5;
+    return Math.max(Math.abs(r - 2), Math.abs(c - 2)); // 0 centre, 1 mid, 2 outer
+  }
+
+  function pickCard() { return DECK[Math.floor(Math.random() * DECK.length)]; }
+
+  function resolveSpin(opts) {
+    const loaded = opts && opts.loaded;         // free spins are pre-loaded
+    const symbols = [pickCard(), pickCard(), pickCard()];
+    if (loaded) { symbols[1] = symbols[0]; symbols[2] = symbols[0]; }
+
+    // Symbol match drives the multiplier.
+    const names = symbols.map(function (s) { return s.name; });
+    const matched = names[0] === names[1] && names[1] === names[2] ? 3
+                  : (names[0] === names[1] || names[1] === names[2] || names[0] === names[2]) ? 2 : 1;
+    const mult = matched === 3 ? 3 : matched === 2 ? 2 : 1;
+
+    // Cell choice. A loaded spin aims at the centre ring.
+    const open = [];
+    for (let i = 0; i < 25; i++) if (board[i].stack < 3) open.push(i);
+    const pool = loaded ? open.filter(function (i) { return ringOf(i) <= 1; }) : open;
+    const candidates = pool.length ? pool : open.length ? open : [12];
+    const cell = candidates[Math.floor(Math.random() * candidates.length)];
+
+    const ring = ringOf(cell);
+    const base = RING_POINTS[ring];
+    const stack = board[cell].stack;                 // 0, 1 or 2 before this marker
+    const stackMult = stack === 0 ? 1 : stack === 1 ? 1.5 : 2;
+    const points = Math.round(base * mult * stackMult);
+
+    const before = state.points;
+    const after = before + points;
+    const tierBefore = tierIndex(before);
+    const tierAfter = tierIndex(after);
+    const unlocked = tierAfter > tierBefore;
+
+    return {
+      roundId: 'r_' + (++roundSeq).toString().padStart(4, '0'),
+      slotSymbols: names,
+      markers: [{
+        cell: [Math.floor(cell / 5), cell % 5],
+        index: cell,
+        ring: ring,
+        points: points,
+        stack: stack + 1,
+        multiplier: mult,
+      }],
+      tierProgress: { current: after, nextThreshold: TIERS[Math.min(tierAfter, 3)].next },
+      bonus: unlocked
+        ? { triggered: true, type: 'bocceBonus', balls: 3 + tierAfter }
+        : { triggered: false },
+      balance: state.credits - (loaded ? 0 : ECON.costPerSpin),
+      animationHints: {
+        suspenseMs: T.suspenseMs,
+        staggerMs: T.staggerMs,
+        arcMs: T.arcMs,
+      },
+    };
+  }
+
+  function tierIndex(pts) {
+    let i = 0;
+    for (let t = 0; t < TIERS.length; t++) if (pts >= TIERS[t].at) i = t;
+    return i;
+  }
+
+  /* =====================================================================
+     4. STATE + DOM
+     ===================================================================== */
+
+  const state = { credits: ECON.startingCredits, points: 0, busy: false, freeSpins: 0 };
+  const board = [];
+  for (let i = 0; i < 25; i++) board.push({ stack: 0 });
+
+  const $ = function (id) { return document.getElementById(id); };
+  const phone = $('phone'), reelsEl = $('reels'), boardEl = $('board');
+  const creditsEl = $('credits'), statusEl = $('status'), spinBtn = $('spinBtn');
+  const tierNameEl = $('tierName'), tierCountEl = $('tierCount'), tierFillEl = $('tierFill');
+  const boardStatEl = $('boardStat'), liveEl = $('live');
+
+  // Build reels
+  const reelCards = [];
+  for (let i = 0; i < 3; i++) {
+    const c = document.createElement('div');
+    c.className = 'card';
+    c.innerHTML = '<span class="num"></span><span class="glyph"></span><span class="name"></span>';
+    reelsEl.appendChild(c);
+    reelCards.push(c);
+    paintCard(c, DECK[i]);
+  }
+  function paintCard(el, card) {
+    el.querySelector('.num').textContent = card.n;
+    el.querySelector('.glyph').textContent = card.g;
+    el.querySelector('.name').textContent = card.name;
+  }
+
+  // Build board
+  const cellEls = [];
+  for (let i = 0; i < 25; i++) {
+    const cell = document.createElement('div');
+    cell.className = 'cell';
+    cell.dataset.ring = ringOf(i);
+    const card = DECK[i % DECK.length];
+    cell.innerHTML = '<span>' + card.g + '</span><span class="stamp"></span>';
+    cell.setAttribute('aria-label', card.name + ', ring ' + ringOf(i));
+    boardEl.appendChild(cell);
+    cellEls.push(cell);
+  }
+
+  /* =====================================================================
+     5. EFFECTS
+     ===================================================================== */
+
+  function burst(x, y, count, colors, spread, life) {
+    const n = Math.round(count * FX.particles);
+    if (reduced() || n <= 0) return;
+    const frag = document.createDocumentFragment();
+    for (let i = 0; i < n; i++) {
+      const p = document.createElement('span');
+      const a = (Math.PI * 2 * i) / n + Math.random() * 0.6;
+      const d = spread * (0.4 + Math.random() * 0.6);
+      p.className = 'particle';
+      p.style.left = x + 'px';
+      p.style.top = y + 'px';
+      p.style.background = colors[i % colors.length];
+      p.style.setProperty('--dx', Math.cos(a) * d + 'px');
+      p.style.setProperty('--dy', (Math.sin(a) * d + 50) + 'px');
+      p.style.setProperty('--spin', Math.round(Math.random() * 600 - 300) + 'deg');
+      p.style.setProperty('--life', (life + Math.random() * 300) + 'ms');
+      p.addEventListener('animationend', function () { p.remove(); }, { once: true });
+      frag.appendChild(p);
+    }
+    phone.appendChild(frag);
+  }
+
+  function shake() {
+    if (reduced()) return;
+    phone.classList.remove('shake');
+    void phone.offsetWidth;
+    phone.classList.add('shake');
+    setTimeout(function () { phone.classList.remove('shake'); }, 320);
+  }
+
+  function centerOf(el) {
+    const a = el.getBoundingClientRect(), b = phone.getBoundingClientRect();
+    return { x: a.left - b.left + a.width / 2, y: a.top - b.top + a.height / 2 };
+  }
+
+  /* =====================================================================
+     6. THE SPIN SEQUENCE
+     ===================================================================== */
+
+  const marks = [];                        // measured beats for the ruler
+  function mark(label) { marks.push({ label: label, at: performance.now() }); }
+
+  function wait(ms) {
+    return new Promise(function (res) { setTimeout(res, reduced() ? Math.min(ms, 40) : ms); });
+  }
+
+  async function runSpin(free) {
+    if (state.busy) return;
+    if (!free && state.credits < ECON.costPerSpin) {
+      statusEl.textContent = 'NOT ENOUGH CREDITS';
+      buzz([15, 60, 15]);
+      return;
+    }
+    state.busy = true;
+    marks.length = 0;
+    const t0 = performance.now();
+    marks.push({ label: 'tap', at: t0 });
+
+    spinBtn.disabled = true;
+    spinBtn.classList.add('is-pressed');
+    setTimeout(function () { spinBtn.classList.remove('is-pressed'); }, T.pressMs);
+    statusEl.textContent = free ? 'FREE SPIN — THROWING…' : 'THROWING A BALL…';
+    cue('tap', T.suspenseMs);
+    buzz([10]);
+
+    // Round resolves now; the animation below only presents it.
+    const round = resolveSpin({ loaded: free });
+    if (!free) { state.credits -= ECON.costPerSpin; paintCredits(); }
+
+    reelCards.forEach(function (c) { c.classList.add('is-rolling'); });
+    await wait(T.suspenseMs);
+    mark('suspense');
+
+    // Reels lock in, staggered — the stagger is what makes it feel like rhythm.
+    for (let i = 0; i < 3; i++) {
+      const card = DECK.filter(function (d) { return d.name === round.slotSymbols[i]; })[0];
+      reelCards[i].classList.remove('is-rolling');
+      paintCard(reelCards[i], card);
+      reelCards[i].classList.add('is-locked');
+      setTimeout((function (el) {
+        return function () { el.classList.remove('is-locked'); };
+      })(reelCards[i]), 220);
+      cue('reelStop', i);
+      buzz([8]);
+      if (i < 2) await wait(T.staggerMs);
+    }
+    mark('reels');
+
+    // The ball arcs from the reels onto its cell.
+    const m = round.markers[0];
+    await flyBall(reelCards[1], cellEls[m.index]);
+    mark('arc');
+
+    // Marker lands, points pop.
+    board[m.index].stack = m.stack;
+    const cellEl = cellEls[m.index];
+    cellEl.classList.add('is-marked');
+    if (m.stack >= 3) cellEl.classList.add('is-locked');
+    cellEl.querySelector('.stamp').textContent = m.stack > 1 ? '×' + m.stack : '●';
+    cellEl.classList.add('is-hot');
+    setTimeout(function () { cellEl.classList.remove('is-hot'); }, 900);
+
+    const c = centerOf(cellEl);
+    popPoints(c.x, c.y, m.points);
+    cue('ballLand');
+    const big = m.points >= 9;
+    cue(big ? 'winBig' : 'winSmall');
+    buzz(big ? [60, 35, 60] : [30]);
+    burst(c.x, c.y,
+      big ? 40 : 12,
+      big ? ['#F2B10E', '#D6321E', '#F2E4C9', '#2E6E9E'] : ['#F2E4C9', '#A8968A'],
+      big ? 150 : 84,
+      big ? 1200 : 620);
+    if (big) shake();
+    statusEl.textContent = '+' + m.points + ' POINTS';
+    mark('reveal');
+
+    await wait(T.holdMs);
+
+    // Tier bar fills last — accumulation is its own beat, not a side effect.
+    state.points = round.tierProgress.current;
+    paintTier();
+    paintBoardStat();
+    say('Marker on ring ' + m.ring + '. Plus ' + m.points + ' points. ' +
+        state.points + ' total, ' + TIERS[tierIndex(state.points)].name + ' tier.');
+    mark('tally');
+
+    drawRuler();
+    $('payload').textContent = JSON.stringify(round, null, 1);
+
+    state.busy = false;
+    spinBtn.disabled = false;
+
+    if (round.bonus.triggered) {
+      await wait(320);
+      openBonus(round.bonus.balls);
+    } else if (state.freeSpins > 0) {
+      await wait(420);
+      nextFreeSpin();
+    } else {
+      statusEl.textContent = 'TAP TO THROW';
+    }
+  }
+
+  function nextFreeSpin() {
+    if (state.freeSpins <= 0) { statusEl.textContent = 'TAP TO THROW'; return; }
+    state.freeSpins--;
+    runSpin(true);
+  }
+
+  function flyBall(fromEl, toEl) {
+    return new Promise(function (resolve) {
+      if (reduced()) { resolve(); return; }
+      const a = centerOf(fromEl), b = centerOf(toEl);
+      const ball = document.createElement('span');
+      ball.className = 'ball';
+      ball.style.left = (a.x - 9) + 'px';
+      ball.style.top = (a.y - 9) + 'px';
+      phone.appendChild(ball);
+
+      const lift = 70 + Math.random() * 30;      // arc height — the bocce throw
+      const start = performance.now();
+      const dur = T.arcMs;
+
+      (function step(now) {
+        const p = Math.min((now - start) / dur, 1);
+        const ease = 1 - Math.pow(1 - p, 2);
+        const x = a.x + (b.x - a.x) * ease;
+        const y = a.y + (b.y - a.y) * ease - Math.sin(Math.PI * p) * lift;
+        ball.style.transform = 'translate(' + (x - a.x) + 'px,' + (y - a.y) + 'px) scale(' +
+                               (1 - 0.25 * p) + ')';
+        if (p < 1) requestAnimationFrame(step);
+        else { ball.remove(); resolve(); }
+      })(start);
+    });
+  }
+
+  function popPoints(x, y, points) {
+    if (reduced()) return;
+    const el = document.createElement('span');
+    el.className = 'pop';
+    el.textContent = '+' + points;
+    el.style.left = x + 'px';
+    el.style.top = y + 'px';
+    phone.appendChild(el);
+    el.addEventListener('animationend', function () { el.remove(); }, { once: true });
+  }
+
+  /* =====================================================================
+     7. BOCCE BONUS
+     ===================================================================== */
+
+  const bonusEl = $('bonus'), targetEl = $('target'), needleEl = $('needle');
+  const throwBtn = $('throwBtn'), throwsLeftEl = $('throwsLeft');
+  const bonusBodyEl = $('bonusBody'), bonusTitleEl = $('bonusTitle');
+  let bonusState = null, needleRaf = null;
+
+  function openBonus(balls) {
+    bonusState = { left: balls, won: 0, bullseye: false, pos: 0, dir: 1 };
+    bonusTitleEl.textContent = 'Bocce Arena';
+    bonusBodyEl.textContent = 'Stop the needle in the red to hit the pin.';
+    throwsLeftEl.textContent = balls;
+    throwBtn.textContent = 'Throw';
+    targetEl.querySelectorAll('.thrown').forEach(function (n) { n.remove(); });
+    bonusEl.hidden = false;
+    cue('bonusEnter');
+    buzz([40, 30, 40]);
+    startNeedle();
+  }
+
+  function startNeedle() {
+    if (reduced()) { needleEl.style.left = '50%'; return; }
+    cancelAnimationFrame(needleRaf);
+    let last = performance.now();
+    (function loop(now) {
+      const dt = now - last; last = now;
+      bonusState.pos += bonusState.dir * dt * 0.0011;     // ~0.9s per sweep
+      if (bonusState.pos >= 1) { bonusState.pos = 1; bonusState.dir = -1; }
+      if (bonusState.pos <= 0) { bonusState.pos = 0; bonusState.dir = 1; }
+      needleEl.style.left = (bonusState.pos * 100) + '%';
+      needleRaf = requestAnimationFrame(loop);
+    })(last);
+  }
+
+  function doThrow() {
+    if (!bonusState) return;
+    if (bonusState.left <= 0) { closeBonus(); return; }
+    cancelAnimationFrame(needleRaf);
+
+    // Accuracy: distance of the needle from centre decides the ring.
+    const off = reduced() ? Math.random() : Math.abs(bonusState.pos - 0.5) * 2;  // 0 perfect
+    // Boundaries are the seven meter zones exactly: 1/7, 3/7, 5/7.
+    const ring = off < 1 / 7 ? 0 : off < 3 / 7 ? 1 : off < 5 / 7 ? 2 : 3;
+    const mult = [10, 5, 2, 1][ring];
+    const label = ['BULLSEYE', 'INNER RING', 'MID RING', 'OUTER'][ring];
+
+    // Radii are the gradient's own stops, so the ball comes to rest inside the
+    // band it was scored as: bull 0-12%, inner 30-56%, mid 56-78%, outer 78-100%.
+    const RING_RADIUS = [5, 43, 67, 88];              // % of the court radius
+    const radius = RING_RADIUS[ring];
+    const angle = Math.random() * Math.PI * 2;
+    const ballEl = document.createElement('span');
+    ballEl.className = 'thrown';
+    ballEl.style.left = (50 + Math.cos(angle) * radius / 2) + '%';
+    ballEl.style.top = (50 + Math.sin(angle) * radius / 2) + '%';
+    targetEl.appendChild(ballEl);
+
+    bonusState.left--;
+    bonusState.won += BONUS_BASE * mult;
+    throwsLeftEl.textContent = bonusState.left;
+
+    const c = centerOf(targetEl);
+    if (ring === 0) {
+      bonusState.bullseye = true;
+      bonusBodyEl.textContent = 'Bullseye! ×' + mult + ' — ' + (BONUS_BASE * mult) + ' credits.';
+      cue('bullseye');
+      buzz([70, 40, 70]);
+      burst(c.x, c.y, 70, ['#F2B10E', '#D6321E', '#F2E4C9', '#2E7D5B'], 165, 1500);
+      shake();
+    } else {
+      bonusBodyEl.textContent = label + ' — ×' + mult + ', ' + (BONUS_BASE * mult) + ' credits.';
+      cue('winSmall');
+      buzz([25]);
+      burst(c.x, c.y, 14, ['#F2E4C9', '#2E6E9E'], 70, 700);
+    }
+
+    if (bonusState.left <= 0) {
+      throwBtn.textContent = 'Collect ' + bonusState.won;
+      bonusTitleEl.textContent = 'Bonus Complete';
+      needleEl.style.left = '50%';
+    } else {
+      startNeedle();
+    }
+  }
+
+  function closeBonus() {
+    cancelAnimationFrame(needleRaf);
+    state.credits += bonusState.won;
+    paintCredits();
+    bonusEl.hidden = true;
+    say('Bonus complete. ' + bonusState.won + ' credits.');
+    if (bonusState.bullseye) openChain();
+    else statusEl.textContent = 'TAP TO THROW';
+    bonusState = null;
+  }
+
+  /* =====================================================================
+     8. CHAIN
+     ===================================================================== */
+
+  const chainEl = $('chain');
+  function openChain() {
+    chainEl.hidden = false;
+    cue('winBig');
+    buzz([90, 50, 90, 50, 120]);
+    shake();
+    const c = centerOf(chainEl);
+    burst(c.x, c.y, 90, ['#F2B10E', '#D6321E', '#F2E4C9'], 190, 1700);
+  }
+  $('chainBtn').addEventListener('click', function () {
+    chainEl.hidden = true;
+    state.freeSpins = 3;
+    nextFreeSpin();
+  });
+
+  /* =====================================================================
+     9. PAINT
+     ===================================================================== */
+
+  function paintCredits() {
+    creditsEl.innerHTML = state.credits + '<span>CREDITS</span>';
+    $('claimBtn').hidden = state.credits >= ECON.costPerSpin;
+  }
+  function paintTier() {
+    const i = tierIndex(state.points);
+    const t = TIERS[i];
+    const floor = t.at, ceil = t.next;
+    const pct = ceil > floor ? Math.min(100, ((state.points - floor) / (ceil - floor)) * 100) : 100;
+    tierNameEl.textContent = t.name;
+    tierCountEl.textContent = state.points + ' / ' + ceil + ' PTS';
+    tierFillEl.style.width = pct + '%';
+  }
+  function paintBoardStat() {
+    let n = 0;
+    for (let i = 0; i < 25; i++) if (board[i].stack > 0) n++;
+    boardStatEl.textContent = n + ' MARKED';
+  }
+  function say(text) { liveEl.textContent = text; }
+
+  /* =====================================================================
+     10. TIMING RULER — the measured rhythm of the last round
+     ===================================================================== */
+
+  const RULER_COLORS = {
+    suspense: '#2E6E9E', reels: '#F2B10E', arc: '#D6321E',
+    reveal: '#2E7D5B', tally: '#8FA7BC',
+  };
+
+  function drawRuler() {
+    const rulerEl = $('ruler');
+    rulerEl.innerHTML = '';
+    if (marks.length < 2) return;
+    const t0 = marks[0].at;
+    const total = marks[marks.length - 1].at - t0;
+    for (let i = 1; i < marks.length; i++) {
+      const startPct = ((marks[i - 1].at - t0) / total) * 100;
+      const widthPct = ((marks[i].at - marks[i - 1].at) / total) * 100;
+      const row = document.createElement('div');
+      row.className = 'ruler-row';
+      row.innerHTML =
+        '<span class="ruler-name">' + marks[i].label + '</span>' +
+        '<span class="ruler-track"><span class="ruler-bar" style="left:' + startPct +
+        '%;width:' + widthPct + '%;background:' + (RULER_COLORS[marks[i].label] || '#8FA7BC') +
+        '"></span></span>' +
+        '<span class="ruler-ms">' + Math.round(marks[i].at - marks[i - 1].at) + '</span>';
+      rulerEl.appendChild(row);
+    }
+    $('rulerTotal').textContent = 'TAP → SETTLED: ' + Math.round(total) + ' MS';
+  }
+
+  /* =====================================================================
+     11. CONTROLS
+     ===================================================================== */
+
+  const drawer = $('drawer'), tuneBtn = $('tuneBtn');
+  function setDrawer(open) {
+    drawer.classList.toggle('is-open', open);
+    tuneBtn.setAttribute('aria-expanded', String(open));
+  }
+  tuneBtn.addEventListener('click', function () {
+    setDrawer(!drawer.classList.contains('is-open'));
+  });
+  $('drawerClose').addEventListener('click', function () { setDrawer(false); });
+
+  function knob(id, valueId, key, suffix) {
+    const input = $(id), out = $(valueId);
+    input.addEventListener('input', function () {
+      const v = Number(input.value);
+      if (key === 'particles') { FX.particles = v / 100; out.textContent = v + '%'; }
+      else { T[key] = v; out.textContent = v + (suffix || ''); }
+    });
+  }
+  knob('kSuspense', 'vSuspense', 'suspenseMs');
+  knob('kStagger', 'vStagger', 'staggerMs');
+  knob('kArc', 'vArc', 'arcMs');
+  knob('kHold', 'vHold', 'holdMs');
+  knob('kParticles', 'vParticles', 'particles');
+
+  $('kSound').addEventListener('change', function (e) {
+    FX.sound = e.target.checked;
+    if (FX.sound) cue('reelStop', 1);
+  });
+  $('kHaptics').addEventListener('change', function (e) { FX.haptics = e.target.checked; });
+  $('kReduced').addEventListener('change', function (e) { FX.reduced = e.target.checked; });
+
+  spinBtn.addEventListener('click', function () { runSpin(false); });
+  $('claimBtn').addEventListener('click', function () {
+    state.credits += ECON.dailyCredits;
+    paintCredits();
+    cue('winSmall');
+    buzz([30]);
+    statusEl.textContent = '+' + ECON.dailyCredits + ' DAILY CREDITS';
+    say('Claimed ' + ECON.dailyCredits + ' free credits. ' + state.credits + ' total.');
+  });
+  throwBtn.addEventListener('click', doThrow);
+
+  // Audio hook listing, so the sound designer's brief is visible in the build.
+  $('sfxList').textContent = Object.keys(SFX)
+    .map(function (k) { return k.padEnd(11) + SFX[k]; })
+    .join('\n');
+
+  paintCredits();
+  paintTier();
+  paintBoardStat();
+})();
+</script>

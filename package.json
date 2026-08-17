@@ -1,0 +1,19 @@
+{
+  "name": "cabinet-high-limit-game",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Free-to-play slot cabinet prototype \u2014 feel, economy and monetisation testing.",
+  "type": "module",
+  "scripts": {
+    "serve": "python3 -m http.server 4500",
+    "build": "node tools/build.mjs",
+    "test:smoke": "node tests/smoke-cabinet.mjs",
+    "test:econ": "node tests/econ.mjs",
+    "test:ads": "node tests/ads.mjs",
+    "test:feel": "node tests/feelbench.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0",
+    "playwright": "^1.49.0"
+  }
+}

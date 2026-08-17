@@ -1,0 +1,3741 @@
+<title>High Limit Cabinet</title>
+
+<style>
+/* ==========================================================================
+   HIGH LIMIT CABINET — game screen architecture scaffold
+   ---------------------------------------------------------------------------
+   Three layers, in the order they were asked for:
+     1. CABINET FRAMING  — marquee / glass / button deck as a physical object
+     2. HTML STRUCTURE   — jackpot header, playfield, overlays, HUD
+     3. REEL STATE MACHINE — explicit transition table, dispatch(), dev readout
+
+   Direction: a high-limit cabinet, not a web page pretending to be one.
+   Black anodised aluminium, warm BRASS rather than yellow gold, oxblood felt,
+   and segmented-LED meters. Committed single theme — a cabinet is a dark
+   object — with every colour painted explicitly so it holds on any ground.
+   ========================================================================== */
+
+:root {
+  /* Volcanic rock — the cabinet is carved out of cooled basalt */
+  --graphite:   #171214;
+  --graphite-2: #241A1B;
+  --shadowbox:  #0C0708;
+  --screen:     #060304;
+  --seam:       #3A2622;
+
+  /* Gold rims, hot enough to read against magma */
+  --brass:      #E0A63C;
+  --brass-hi:   #FFDE8A;
+  --brass-lo:   #7A4F12;
+
+  /* Magma — the glow that runs through every seam */
+  --magma:      #FF5A1F;
+  --magma-hi:   #FFB03A;
+  --magma-lo:   #8C1B05;
+  --ember:      #FF2D0E;
+
+  /* Felt, now cooled crust */
+  --oxblood:    #2A0A08;
+
+  /* Jackpot tiers — hottest (Grand) to coolest (Mini) */
+  --grand:      #F4402B;   --grand-lo: #7C1206;
+  --major:      #E0359B;   --major-lo: #6E0F47;
+  --minor:      #8B54E8;   --minor-lo: #3A1A72;
+  --mini:       #21B39B;   --mini-lo:  #0C4F44;
+
+  /* Signal */
+  --win:        #FFD34D;
+  --wild:       #B45CF0;
+  --scatter:    #FF4D6D;
+  --cash:       #FFB020;
+
+  --text:       #EDE9E1;
+  --text-dim:   #9A948A;
+  --text-mute:  #5E594F;
+
+  --sign: "Arial Black", "Helvetica Neue", Impact, system-ui, sans-serif;
+  --ui: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --led: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+
+  --cell: 74px;              /* one reel cell; JS reads this for stop math */
+  --r: 5px;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  background: #050506;
+  background-image:
+    radial-gradient(ellipse at 50% 108%, rgba(255, 90, 31, 0.38), transparent 58%),
+    radial-gradient(ellipse at 50% 0%, rgba(255, 45, 14, 0.14), transparent 62%),
+    radial-gradient(ellipse at 50% 60%, rgba(140, 27, 5, 0.22), transparent 70%);
+  background-attachment: fixed;
+  color: var(--text);
+  font-family: var(--ui);
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* ==========================================================================
+   1. CABINET FRAMING
+   ========================================================================== */
+
+.cabinet {
+  width: 100%;
+  max-width: 940px;
+  background: linear-gradient(180deg, var(--graphite-2), var(--graphite) 40%, #101114);
+  border: 1px solid var(--seam);
+  border-radius: 14px;
+  box-shadow:
+    0 0 0 1px rgba(0, 0, 0, 0.9),
+    0 0 44px rgba(255, 90, 31, 0.22),
+    0 30px 70px rgba(0, 0, 0, 0.8),
+    inset 0 1px 0 rgba(255, 180, 90, 0.10);
+  overflow: hidden;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Brushed-metal grain on the body, so flat panels read as milled aluminium. */
+.cabinet::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  /* Cracked basalt: fine grain crossed by faint magma veins. */
+  background:
+    repeating-linear-gradient(114deg, rgba(255,90,31,0.035) 0 1px, transparent 1px 26px),
+    repeating-linear-gradient(67deg, rgba(255,45,14,0.028) 0 1px, transparent 1px 41px),
+    repeating-linear-gradient(90deg, rgba(255,255,255,0.012) 0 1px, transparent 1px 3px);
+  pointer-events: none;
+  z-index: 1;
+}
+
+.brass-rule {
+  height: 3px;
+  background: linear-gradient(90deg,
+    transparent, var(--magma-lo) 8%, var(--magma) 32%, var(--magma-hi) 50%,
+    var(--magma) 68%, var(--magma-lo) 92%, transparent);
+  box-shadow: 0 0 14px rgba(255, 90, 31, 0.75), 0 0 30px rgba(255, 45, 14, 0.35);
+  flex: none;
+  animation: seam-breathe 3.4s ease-in-out infinite;
+}
+@keyframes seam-breathe {
+  0%, 100% { filter: brightness(1); }
+  50%      { filter: brightness(1.45); }
+}
+
+/* ---------- Marquee ------------------------------------------------------ */
+
+.marquee {
+  background: linear-gradient(180deg, #101114, var(--shadowbox));
+  padding: 12px 16px 14px;
+  position: relative;
+  z-index: 2;
+}
+.marquee-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-bottom: 10px;
+}
+.machine-name {
+  font-family: var(--sign);
+  font-size: 15px;
+  letter-spacing: 0.16em;
+  color: var(--brass);
+  text-transform: uppercase;
+}
+.machine-sub {
+  font-family: var(--led);
+  font-size: 9px;
+  letter-spacing: 0.22em;
+  color: var(--text-mute);
+}
+
+.jackpots {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+/* A tier plaque: nameplate badge seated on a filled, glossy pill. The fill
+   carries the tier, so the value can stay plain white and stay legible. */
+.jp {
+  position: relative;
+  padding: 11px 6px 9px;
+  text-align: center;
+  border-radius: 9px;
+  border: 2px solid #000;
+  box-shadow: 0 3px 0 rgba(0,0,0,0.6), 0 0 22px var(--glow);
+  background:
+    linear-gradient(180deg, rgba(255,255,255,0.34), rgba(255,255,255,0) 46%),
+    linear-gradient(180deg, var(--fill), var(--fill-lo));
+}
+.jp[data-tier="grand"] { --fill: var(--grand); --fill-lo: var(--grand-lo); --glow: rgba(244,64,43,0.42); }
+.jp[data-tier="major"] { --fill: var(--major); --fill-lo: var(--major-lo); --glow: rgba(224,53,155,0.34); }
+.jp[data-tier="minor"] { --fill: var(--minor); --fill-lo: var(--minor-lo); --glow: rgba(139,84,232,0.30); }
+.jp[data-tier="mini"]  { --fill: var(--mini);  --fill-lo: var(--mini-lo);  --glow: rgba(33,179,155,0.28); }
+
+.jp-name {
+  position: absolute;
+  top: -8px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-family: var(--sign);
+  font-size: clamp(7px, 1.15vw, 9px);
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: #FFF6E2;
+  background: linear-gradient(180deg, #4A3A16, #1A1206);
+  border: 1px solid var(--brass);
+  border-radius: 999px;
+  padding: 2px 10px;
+  white-space: nowrap;
+  text-shadow: 0 1px 0 #000;
+}
+.jp-value {
+  font-family: var(--led);
+  font-size: clamp(12px, 2.1vw, 20px);
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  font-variant-numeric: tabular-nums;
+  color: #FFFFFF;
+  text-shadow: 0 2px 0 rgba(0,0,0,0.65), 0 0 14px rgba(255,255,255,0.4);
+  line-height: 1.15;
+}
+.jp[data-tier="grand"] .jp-value { font-size: clamp(13px, 2.3vw, 22px); }
+
+.jp.is-hit { animation: jp-hit 900ms ease-out 3; }
+@keyframes jp-hit {
+  0%, 100% { filter: brightness(1); }
+  50% { filter: brightness(2.1); }
+}
+
+/* ---------- Piggy vault ------------------------------------------------- */
+
+.vault {
+  position: absolute;
+  top: 8px;
+  right: 10px;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 9px 5px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--brass-lo);
+  background: linear-gradient(180deg, rgba(58,20,6,0.95), rgba(20,7,4,0.95));
+  cursor: pointer;
+}
+.vault-body {
+  font-size: 20px;
+  line-height: 1;
+  display: block;
+  transform-origin: 50% 90%;
+  /* Grows as it fills — JS drives --vault-grow from 1 to 1.35. */
+  transform: scale(var(--vault-grow, 1));
+  transition: transform 320ms cubic-bezier(0.2, 1.4, 0.3, 1);
+}
+.vault.is-bumped .vault-body { animation: vault-wobble 420ms ease-out; }
+@keyframes vault-wobble {
+  0%   { transform: scale(var(--vault-grow,1)) rotate(0deg); }
+  25%  { transform: scale(calc(var(--vault-grow,1) * 1.16)) rotate(-9deg); }
+  55%  { transform: scale(calc(var(--vault-grow,1) * 1.08)) rotate(7deg); }
+  100% { transform: scale(var(--vault-grow,1)) rotate(0deg); }
+}
+.vault-meta { display: flex; flex-direction: column; gap: 3px; }
+.vault-amount {
+  font-family: var(--led);
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--brass-hi);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+.vault-track {
+  display: block;
+  width: 54px; height: 4px;
+  background: #000;
+  border-radius: 999px;
+  overflow: hidden;
+}
+.vault-fill {
+  display: block; height: 100%; width: 0%;
+  background: linear-gradient(90deg, var(--magma-lo), var(--magma), var(--brass-hi));
+  transition: width 420ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.vault.is-full {
+  border-color: var(--brass-hi);
+  animation: vault-ready 780ms ease-in-out infinite;
+}
+@keyframes vault-ready {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(255,222,138,0.0); }
+  50%      { box-shadow: 0 0 20px 3px rgba(255,222,138,0.6); }
+}
+
+/* The crack sequence takes the whole screen. */
+.crack {
+  position: absolute;
+  inset: 0;
+  z-index: 70;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  background: rgba(4, 2, 2, 0.94);
+}
+.crack[hidden] { display: none; }
+.crack-pig {
+  font-size: 132px;
+  line-height: 1;
+  filter: drop-shadow(0 0 40px rgba(255,140,50,0.85));
+  animation: crack-swell 900ms cubic-bezier(0.2, 0.9, 0.3, 1) forwards;
+}
+@keyframes crack-swell {
+  0%   { transform: scale(0.35); opacity: 0; }
+  55%  { transform: scale(1.18); opacity: 1; }
+  70%  { transform: scale(1.06) rotate(-3deg); }
+  80%  { transform: scale(1.12) rotate(3deg); }
+  100% { transform: scale(1.1); opacity: 1; }
+}
+.crack-pig.is-shattering { animation: crack-burst 420ms ease-in forwards; }
+@keyframes crack-burst {
+  0%   { transform: scale(1.1); opacity: 1; filter: drop-shadow(0 0 40px rgba(255,140,50,0.9)); }
+  40%  { transform: scale(1.35); filter: brightness(3) drop-shadow(0 0 70px #fff); }
+  100% { transform: scale(1.7); opacity: 0; }
+}
+.crack-title {
+  font-family: var(--sign);
+  font-size: clamp(22px, 5vw, 38px);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--brass-hi);
+  text-shadow: 0 0 26px rgba(255,176,58,0.8), 0 3px 0 #000;
+}
+.crack-amount {
+  font-family: var(--led);
+  font-size: clamp(26px, 6vw, 46px);
+  font-weight: 700;
+  color: #FFF;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 0 30px var(--magma-hi);
+}
+/* Lightning fractures that race across the pig before it goes. */
+.crack-bolt {
+  position: absolute;
+  width: 2px;
+  background: linear-gradient(180deg, transparent, #FFF6D8, transparent);
+  box-shadow: 0 0 12px #FFE9A8;
+  transform-origin: 50% 0;
+  animation: bolt-strike 260ms ease-out forwards;
+}
+@keyframes bolt-strike {
+  from { opacity: 0; transform: scaleY(0) rotate(var(--bolt-rot)); }
+  40%  { opacity: 1; }
+  to   { opacity: 0; transform: scaleY(1) rotate(var(--bolt-rot)); }
+}
+
+/* Reels dim during the tension freeze. */
+.reels.is-frozen { filter: brightness(0.28) saturate(0.4); transition: filter 340ms ease-out; }
+
+/* ---------- Screen glass ------------------------------------------------- */
+
+.glass {
+  position: relative;
+  background: var(--screen);
+  padding: 16px;
+  border-top: 1px solid #000;
+  border-bottom: 1px solid #000;
+  box-shadow: inset 0 0 90px rgba(0, 0, 0, 0.95);
+  z-index: 2;
+  display: flex;
+  gap: 12px;
+  align-items: stretch;
+}
+/* A single soft reflection band. One is a cabinet; three is a cliché. */
+.glass::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(148deg,
+    rgba(255,255,255,0.055) 0%, rgba(255,255,255,0.015) 24%, transparent 46%);
+  pointer-events: none;
+  z-index: 9;
+}
+
+.playfield { flex: 1; position: relative; }
+
+.cash-meter[hidden] { display: none; }
+.cash-meter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+  padding: 4px 8px;
+  background: linear-gradient(180deg, #2A1D04, #140D02);
+  border: 1px solid var(--brass-lo);
+  border-radius: 999px;
+}
+.cm-label {
+  font-family: var(--sign);
+  font-size: 8px;
+  letter-spacing: 0.18em;
+  color: var(--cash);
+  white-space: nowrap;
+}
+.cm-track {
+  flex: 1;
+  height: 8px;
+  background: #000;
+  border-radius: 999px;
+  overflow: hidden;
+  box-shadow: inset 0 1px 3px rgba(0,0,0,0.9);
+}
+.cm-fill {
+  display: block;
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #8A4E02, #FFC44D 70%, #FFF7DE);
+  box-shadow: 0 0 12px rgba(255,196,77,0.8);
+  transition: width 460ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.cash-meter.is-full { animation: cm-flash 500ms ease-in-out 4; }
+@keyframes cm-flash { 0%,100% { filter: brightness(1); } 50% { filter: brightness(1.9); } }
+.cm-count {
+  font-family: var(--led);
+  font-size: 9px;
+  font-weight: 700;
+  color: var(--cash);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.reels {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 4px;
+  background:
+    radial-gradient(ellipse at 50% 120%, rgba(255,90,31,0.30), transparent 62%),
+    var(--oxblood);
+  padding: 5px;
+  border: 2px solid #000;
+  border-radius: var(--r);
+  box-shadow:
+    inset 0 0 26px rgba(0,0,0,0.85),
+    0 0 0 2px var(--brass-lo),
+    0 0 0 3px #000,
+    0 0 26px rgba(255,90,31,0.35);
+  position: relative;
+}
+
+.reel {
+  position: relative;
+  height: calc(var(--cell) * 3);
+  overflow: hidden;
+  background: linear-gradient(180deg, #0B0607, #140A08 50%, #0B0607);
+  border-radius: 3px;
+  box-shadow: inset 0 0 18px rgba(0,0,0,0.9);
+}
+.strip {
+  position: absolute;
+  top: 0; left: 0; right: 0;
+  will-change: transform;
+}
+.reel.is-spinning .strip {
+  animation: strip-run 150ms linear infinite;
+  filter: blur(0px);
+}
+.reel.is-spinning .sym { filter: blur(3.5px); opacity: 0.82; }
+@keyframes strip-run {
+  from { transform: translateY(0); }
+  to   { transform: translateY(calc(var(--cell) * -3)); }
+}
+.reel.is-landing .strip {
+  transition: transform 420ms cubic-bezier(0.15, 0.85, 0.3, 1.18);
+}
+
+/* ---------- Symbols ------------------------------------------------------ */
+
+.sym {
+  height: var(--cell);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  border-bottom: 1px solid rgba(0,0,0,0.55);
+  background: linear-gradient(180deg, #16171B, #0E0F12);
+  position: relative;
+  user-select: none;
+}
+.sym .art { font-size: 30px; line-height: 1; }
+
+/* Polished jewel royals: cool neon outline, clearly the low tier. */
+.sym[data-kind="royal"] { background: linear-gradient(180deg, #0F0A0C, #070405); }
+.sym[data-kind="royal"] .art {
+  font-family: var(--sign);
+  font-size: 27px;
+  color: #BFE9FF;
+  letter-spacing: -0.02em;
+  text-shadow:
+    0 0 5px rgba(120, 220, 255, 0.95),
+    0 0 14px rgba(60, 170, 255, 0.55),
+    0 1px 0 #000;
+}
+.sym[data-kind="royal"][data-suit="hot"] .art {
+  color: #FFD9B0;
+  text-shadow:
+    0 0 5px rgba(255, 176, 58, 0.95),
+    0 0 14px rgba(255, 90, 31, 0.55),
+    0 1px 0 #000;
+}
+
+/* High-pay picture symbols sit on a warmer plate so the tier reads instantly */
+.sym[data-kind="high"] {
+  background:
+    radial-gradient(ellipse at 50% 118%, rgba(255,90,31,0.42), transparent 66%),
+    linear-gradient(180deg, #2A1108, #120705);
+}
+.sym[data-kind="high"] .art { filter: drop-shadow(0 0 11px rgba(255,140,50,0.75)); }
+.sym[data-kind="high"] .sym-label { color: var(--magma-hi); }
+/* The top symbol burns hotter than the rest of its tier. */
+.sym[data-id="SEVEN"] {
+  background:
+    radial-gradient(ellipse at 50% 110%, rgba(255,45,14,0.6), transparent 68%),
+    linear-gradient(180deg, #3A1206, #160604);
+}
+.sym[data-id="SEVEN"] .art { filter: drop-shadow(0 0 16px rgba(255,60,20,0.95)); }
+
+.sym[data-id="WILD"] {
+  background:
+    radial-gradient(ellipse at 50% 120%, rgba(255,45,14,0.7), transparent 64%),
+    linear-gradient(180deg, #4A1405, #1C0603);
+  box-shadow: inset 0 0 24px rgba(255, 90, 31, 0.55);
+}
+.sym[data-id="WILD"] .art {
+  font-family: var(--sign);
+  font-size: 16px;
+  letter-spacing: 0.06em;
+  color: #FFF0D8;
+  text-shadow: 0 0 12px var(--magma-hi), 0 0 24px var(--ember), 0 0 40px var(--ember);
+}
+.sym[data-id="WILD"]::after {
+  content: "";
+  position: absolute;
+  inset: 2px;
+  border: 1px solid rgba(255, 140, 50, 0.75);
+  border-radius: 3px;
+  animation: wild-pulse 1.5s ease-in-out infinite;
+}
+@keyframes wild-pulse { 0%,100% { opacity: 0.35; } 50% { opacity: 1; } }
+
+.sym[data-id="SCATTER"] {
+  background:
+    radial-gradient(ellipse at 50% 50%, rgba(255,90,31,0.45), transparent 70%),
+    linear-gradient(180deg, #3A1005, #180603);
+}
+.sym[data-id="SCATTER"] .art {
+  filter: drop-shadow(0 0 14px rgba(255,120,30,1));
+  animation: fireball-flicker 900ms ease-in-out infinite;
+}
+@keyframes fireball-flicker {
+  0%, 100% { transform: scale(1);    filter: drop-shadow(0 0 12px rgba(255,120,30,0.9)); }
+  50%      { transform: scale(1.08); filter: drop-shadow(0 0 20px rgba(255,60,15,1)); }
+}
+
+.sym[data-id="CASH"] { background: linear-gradient(180deg, #3A2A06, #1B1303); }
+.sym[data-id="CASH"] .art { display: none; }        /* the orb replaces the glyph */
+.sym[data-id="CASH"] .sym-label { display: none; }
+.sym .cash-value {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(var(--cell) * 0.78);
+  height: calc(var(--cell) * 0.78);
+  border-radius: 50%;
+  border: 2px solid #FFF0C4;
+  background:
+    radial-gradient(circle at 36% 28%, #FFF7DE, #FFC44D 42%, #E08A05 74%, #8A4E02);
+  font-family: var(--led);
+  font-size: clamp(9px, calc(var(--cell) * 0.155), 14px);
+  font-weight: 700;
+  color: #3A1D00;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 1px 0 rgba(255,255,255,0.55);
+  box-shadow: 0 0 18px rgba(255,176,32,0.75), inset 0 -3px 8px rgba(138,78,2,0.55);
+}
+.sym.is-locked .cash-value {
+  border-color: #FFFFFF;
+  box-shadow: 0 0 26px rgba(255,196,77,0.95), inset 0 -3px 8px rgba(138,78,2,0.5);
+}
+
+.sym-label {
+  font-family: var(--led);
+  font-size: 7px;
+  letter-spacing: 0.14em;
+  color: var(--text-mute);
+  text-transform: uppercase;
+}
+
+/* Win + lock states */
+.sym.is-win { animation: sym-bounce 620ms cubic-bezier(0.2, 0.9, 0.25, 1) 2; z-index: 4; }
+@keyframes sym-bounce {
+  0%, 100% { transform: scale(1); filter: brightness(1); }
+  35% { transform: scale(1.13); filter: brightness(1.7); }
+}
+.sym.is-win::before {
+  content: "";
+  position: absolute;
+  inset: 1px;
+  border: 2px solid var(--win);
+  border-radius: 3px;
+  box-shadow: 0 0 16px var(--win), inset 0 0 14px rgba(255,211,77,0.35);
+}
+.sym.is-locked {
+  background: linear-gradient(180deg, #4A3608, #241902);
+  box-shadow: inset 0 0 0 2px var(--cash), inset 0 0 20px rgba(255,176,32,0.35);
+}
+
+/* Payline overlay */
+.paylines {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 5;
+}
+.paylines svg { width: 100%; height: 100%; overflow: visible; }
+.payline-path {
+  fill: none;
+  stroke: var(--win);
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 0 6px var(--win));
+  opacity: 0;
+}
+.payline-path.is-lit { opacity: 1; }
+
+/* Anticipation: the reel that could still land a trigger burns hotter. */
+.reel.is-anticipating {
+  animation: anticipate-flash 240ms steps(1) infinite;
+  z-index: 3;
+}
+.reel.is-anticipating .strip { animation-duration: 200ms; }
+@keyframes anticipate-flash {
+  0%, 100% { box-shadow: inset 0 0 0 3px var(--scatter), 0 0 30px rgba(255,77,109,0.85); }
+  50%      { box-shadow: inset 0 0 0 3px var(--win),  0 0 34px rgba(255,211,77,0.9); }
+}
+/* The whole frame leans in while a trigger is still live. */
+.reels.is-anticipating {
+  animation: frame-pulse 480ms ease-in-out infinite;
+}
+@keyframes frame-pulse {
+  0%, 100% { box-shadow: inset 0 0 26px rgba(0,0,0,0.8), 0 0 0 1px var(--brass-lo); }
+  50%      { box-shadow: inset 0 0 26px rgba(0,0,0,0.8), 0 0 0 2px var(--scatter), 0 0 34px rgba(255,77,109,0.55); }
+}
+
+.screen-flash {
+  position: absolute;
+  inset: 0;
+  z-index: 60;
+  pointer-events: none;
+  animation: screen-flash-fade linear forwards;
+}
+@keyframes screen-flash-fade {
+  from { opacity: 0.72; }
+  to   { opacity: 0; }
+}
+
+/* ---------- Side rail (Buy Feature) -------------------------------------- */
+
+.rail {
+  width: 116px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.rail-label {
+  font-family: var(--led);
+  font-size: 8px;
+  letter-spacing: 0.18em;
+  color: var(--text-mute);
+  text-align: center;
+}
+.buy {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 10px 6px;
+  background: linear-gradient(180deg, #2A1A06, #150C02);
+  border: 1px solid var(--brass-lo);
+  border-radius: var(--r);
+  cursor: pointer;
+  text-align: center;
+  transition: border-color 140ms, box-shadow 140ms, transform 80ms;
+}
+.buy:hover:not(:disabled) { border-color: var(--brass); box-shadow: 0 0 18px rgba(195,155,74,0.28); }
+.buy:active:not(:disabled) { transform: translateY(2px); }
+.buy:disabled { opacity: 0.4; cursor: not-allowed; }
+.buy-title {
+  font-family: var(--sign);
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  color: var(--brass-hi);
+  text-transform: uppercase;
+  line-height: 1.2;
+}
+.buy-price {
+  font-family: var(--led);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.buy-note { font-family: var(--led); font-size: 8px; color: var(--text-mute); letter-spacing: 0.1em; }
+
+/* ---------- Button deck -------------------------------------------------- */
+
+.deck {
+  background: linear-gradient(180deg, #1B1D21, #0E0F12);
+  padding: 12px 16px 14px;
+  position: relative;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 14px;
+  align-items: center;
+}
+
+.meters { display: flex; gap: 8px; flex-wrap: wrap; }
+.meter {
+  background: #000;
+  border: 1px solid var(--seam);
+  border-radius: var(--r);
+  padding: 6px 10px;
+  min-width: 96px;
+}
+.meter-label {
+  font-family: var(--led);
+  font-size: 7.5px;
+  letter-spacing: 0.2em;
+  color: var(--text-mute);
+  margin-bottom: 2px;
+}
+.meter-value {
+  font-family: var(--led);
+  font-size: 16px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+  line-height: 1.1;
+}
+.meter.win .meter-value { color: var(--win); text-shadow: 0 0 10px rgba(255,211,77,0.55); }
+.meter.balance .meter-value { color: var(--mini); }
+
+/* The spin button is the only round, lit thing on the deck. */
+.spin-wrap { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.spin {
+  width: 118px;
+  height: 118px;
+  border-radius: 50%;
+  border: 3px solid var(--brass-lo);
+  background:
+    radial-gradient(circle at 50% 32%, #4EE07A, #1E9E48 46%, #0C5A26 78%, #063614);
+  color: #04240E;
+  font-family: var(--sign);
+  font-size: 19px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+  box-shadow:
+    0 0 0 4px #0A0B0D,
+    0 8px 0 #05300F,
+    0 12px 26px rgba(0,0,0,0.7),
+    inset 0 3px 12px rgba(255,255,255,0.35);
+  transition: transform 90ms ease-out, box-shadow 90ms ease-out, filter 200ms;
+}
+.spin:active:not(:disabled), .spin.is-pressed {
+  transform: translateY(6px);
+  box-shadow: 0 0 0 4px #0A0B0D, 0 2px 0 #05300F, 0 4px 12px rgba(0,0,0,0.7),
+              inset 0 3px 12px rgba(255,255,255,0.2);
+}
+.spin:disabled { filter: saturate(0.25) brightness(0.55); cursor: default; }
+.spin.is-stop {
+  background: radial-gradient(circle at 50% 32%, #FF8A6B, #D8391B 46%, #7A1B08 78%, #3F0D03);
+  color: #2A0700;
+}
+.spin-hint {
+  font-family: var(--led);
+  font-size: 8px;
+  letter-spacing: 0.18em;
+  color: var(--text-mute);
+  min-height: 11px;
+}
+
+.controls { display: flex; flex-direction: column; gap: 8px; align-items: flex-end; }
+.control-row { display: flex; gap: 6px; align-items: center; }
+.ctl {
+  font-family: var(--led);
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  color: var(--text-dim);
+  background: linear-gradient(180deg, #24262B, #16171A);
+  border: 1px solid var(--seam);
+  border-radius: var(--r);
+  padding: 7px 10px;
+  cursor: pointer;
+  transition: color 140ms, border-color 140ms;
+}
+.ctl:hover:not(:disabled) { color: var(--brass-hi); border-color: var(--brass-lo); }
+.ctl:disabled { opacity: 0.35; cursor: not-allowed; }
+.ctl.is-on {
+  color: #06210F;
+  background: linear-gradient(180deg, #4EE07A, #1E9E48);
+  border-color: #0C5A26;
+}
+.ctl.step { min-width: 30px; font-size: 14px; padding: 5px 9px; }
+.ctl-group-label {
+  font-family: var(--led);
+  font-size: 7.5px;
+  letter-spacing: 0.2em;
+  color: var(--text-mute);
+  margin-right: 2px;
+}
+select.ctl { appearance: none; padding-right: 10px; }
+
+/* ==========================================================================
+   OVERLAYS
+   ========================================================================== */
+
+.overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  background: rgba(4, 4, 6, 0.93);
+  backdrop-filter: blur(3px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 26px;
+  text-align: center;
+}
+.overlay[hidden] { display: none; }
+.overlay-kicker {
+  font-family: var(--led);
+  font-size: 10px;
+  letter-spacing: 0.3em;
+  color: var(--brass);
+}
+.overlay-title {
+  font-family: var(--sign);
+  font-size: clamp(30px, 6vw, 52px);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  line-height: 1;
+  color: var(--win);
+  text-shadow: 0 0 24px rgba(255,211,77,0.6), 0 4px 0 #000;
+  text-wrap: balance;
+}
+.overlay-title.mega { color: var(--grand); }
+.overlay-tally {
+  font-family: var(--led);
+  font-size: clamp(28px, 5vw, 44px);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: #FFF;
+  text-shadow: 0 0 26px var(--win);
+}
+.overlay-body { font-size: 13px; color: var(--text-dim); max-width: 42ch; line-height: 1.6; }
+.overlay-btn {
+  font-family: var(--sign);
+  font-size: 15px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #04240E;
+  background: linear-gradient(180deg, #4EE07A, #1E9E48);
+  border: 2px solid #0C5A26;
+  border-radius: 8px;
+  padding: 13px 32px;
+  cursor: pointer;
+  box-shadow: 0 5px 0 #05300F;
+}
+.overlay-btn:active { transform: translateY(3px); box-shadow: 0 2px 0 #05300F; }
+
+/* Hold & Win respin counter */
+.respins { display: flex; gap: 8px; align-items: center; }
+.respin-pip {
+  width: 15px; height: 15px; border-radius: 50%;
+  border: 2px solid var(--cash);
+  background: transparent;
+  transition: background 200ms;
+}
+.respin-pip.is-lit { background: var(--cash); box-shadow: 0 0 12px var(--cash); }
+
+/* Hold & Win header strip, shown over the playfield during respins */
+.hw-strip {
+  display: flex;
+  margin-bottom: 6px;
+  justify-content: space-between;
+  align-items: center;
+  padding: 5px 8px;
+  background: linear-gradient(180deg, #3A2A06, #1B1303);
+  border: 1px solid var(--cash);
+  border-radius: 999px;
+  font-family: var(--led);
+  font-size: 9px;
+  letter-spacing: 0.16em;
+  color: var(--cash);
+}
+.hw-strip[hidden] { display: none; }
+
+/* Coin shower */
+.coin {
+  position: absolute;
+  width: 13px; height: 13px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 34% 30%, #FFE9A8, var(--cash) 55%, #8A5A05);
+  box-shadow: 0 0 8px rgba(255,176,32,0.65);
+  pointer-events: none;
+  z-index: 45;
+  animation: coin-fall var(--life, 1600ms) cubic-bezier(0.35, 0.1, 0.7, 1) forwards;
+}
+@keyframes coin-fall {
+  from { opacity: 1; transform: translateY(-30px) rotate(0deg) scale(1); }
+  to   { opacity: 0; transform: translateY(var(--drop)) rotate(var(--spin)) scale(0.85); }
+}
+
+/* ==========================================================================
+   DEV READOUT — the state machine, visible
+   ========================================================================== */
+
+.devbar[hidden] { display: none; }
+.devbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 16px;
+  background: #050608;
+  border-top: 1px solid var(--seam);
+  font-family: var(--led);
+  font-size: 9px;
+  letter-spacing: 0.12em;
+  color: var(--text-mute);
+  position: relative;
+  z-index: 2;
+  overflow-x: auto;
+}
+.dev-state {
+  color: #06210F;
+  background: var(--brass);
+  border-radius: 3px;
+  padding: 2px 8px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.dev-trail { color: var(--text-mute); white-space: nowrap; }
+.dev-trail b { color: var(--text-dim); font-weight: 400; }
+
+/* ---------- Credit store ------------------------------------------------ */
+
+.overlay.store { justify-content: flex-start; gap: 10px; overflow-y: auto; padding: 18px; }
+.store-head { width: 100%; max-width: 460px; display: flex; align-items: center; justify-content: space-between; }
+.store-close { background: none; border: none; color: var(--text-dim); font-size: 17px; cursor: pointer; font-family: var(--led); }
+
+.daily {
+  width: 100%; max-width: 460px;
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 13px 15px;
+  border-radius: 10px;
+  border: 2px solid var(--mini);
+  background: linear-gradient(180deg, rgba(33,179,155,0.22), rgba(12,79,68,0.35));
+  text-align: left;
+}
+.daily-title { font-family: var(--sign); font-size: 14px; letter-spacing: 0.06em; color: #EAFBF6; text-transform: uppercase; }
+.daily-sub { font-family: var(--led); font-size: 9.5px; color: #9FD9CD; margin-top: 3px; }
+.daily-btn {
+  flex: none;
+  font-family: var(--sign); font-size: 13px; letter-spacing: 0.05em;
+  color: #04241C; background: linear-gradient(180deg, #4FE7C6, #21B39B);
+  border: 2px solid #0C4F44; border-radius: 8px; padding: 11px 16px; cursor: pointer;
+  box-shadow: 0 4px 0 #073830;
+}
+.daily-btn:active:not(:disabled) { transform: translateY(3px); box-shadow: 0 1px 0 #073830; }
+.daily-btn:disabled {
+  background: #16211F; color: #6E8A84; border-color: #24332F;
+  box-shadow: none; cursor: default; font-family: var(--led); font-size: 11px;
+}
+
+.vault-offer {
+  width: 100%; max-width: 460px;
+  display: flex; align-items: center; gap: 12px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 2px solid var(--brass-hi);
+  background: linear-gradient(180deg, rgba(90,40,6,0.95), rgba(30,12,4,0.95));
+  cursor: pointer; text-align: left;
+  box-shadow: 0 0 24px rgba(255,222,138,0.35);
+}
+.vault-offer[hidden] { display: none; }
+.vo-pig { font-size: 34px; line-height: 1; flex: none; }
+.vo-copy { flex: 1; min-width: 0; }
+.vo-title { display: block; font-family: var(--sign); font-size: 15px; text-transform: uppercase; color: var(--brass-hi); }
+.vo-sub { display: block; font-family: var(--led); font-size: 9.5px; color: var(--text-dim); margin-top: 3px; }
+.vo-sub b { color: var(--magma-hi); font-variant-numeric: tabular-nums; }
+.vo-price {
+  flex: none;
+  font-family: var(--sign); font-size: 15px; color: #FFF3E2;
+  background: linear-gradient(180deg, #E8391F, #8E1F12);
+  border: 1px solid #000; border-radius: 7px; padding: 9px 14px;
+}
+
+.bundles {
+  width: 100%;
+  max-width: 460px;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  padding-top: 10px;      /* headroom for the tags that sit above each card */
+}
+.bundle {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+  padding: 14px 10px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--brass-lo);
+  background: linear-gradient(180deg, #241A08, #120C03);
+  cursor: pointer;
+  text-align: center;
+}
+.bundle:hover { border-color: var(--brass); box-shadow: 0 0 16px rgba(195,155,74,0.25); }
+.bundle:active { transform: translateY(2px); }
+.bundle-credits {
+  font-family: var(--led); font-size: clamp(14px, 4.2vw, 18px); font-weight: 700;
+  color: var(--win); font-variant-numeric: tabular-nums; line-height: 1.1;
+}
+.bundle-label { font-family: var(--led); font-size: 8px; letter-spacing: 0.18em; color: var(--text-mute); margin-top: 2px; }
+.bundle-price {
+  width: 100%;
+  font-family: var(--sign); font-size: 14px; color: #FFF3E2;
+  background: linear-gradient(180deg, #E8391F, #8E1F12); border-radius: 6px;
+  padding: 6px 0; margin-top: 9px; border: 1px solid #000;
+}
+.bundle-note { font-family: var(--led); font-size: 8.5px; color: var(--mini); margin-top: 5px; min-height: 11px; }
+.bundle-tag {
+  position: absolute; top: -8px; left: 50%; transform: translateX(-50%);
+  font-family: var(--led); font-size: 7.5px; letter-spacing: 0.16em;
+  background: var(--win); color: #1A1206; border-radius: 999px; padding: 2px 8px; white-space: nowrap;
+}
+.store-note {
+  width: 100%; max-width: 460px;
+  font-family: var(--led); font-size: 9px; line-height: 1.7; color: var(--text-mute); text-align: left;
+}
+.store-note b { color: var(--win); }
+
+/* ---------- Free rewards row (ad + daily wheel) -------------------------
+   These sit ABOVE the paid bundles on purpose. A player who never spends a
+   cent should still see a way forward first. */
+
+.frees {
+  width: 100%; max-width: 460px;
+  display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
+}
+.free-card {
+  display: flex; flex-direction: column; align-items: center; gap: 4px;
+  padding: 12px 10px;
+  border-radius: 9px;
+  border: 1px dashed var(--minor);
+  background: linear-gradient(180deg, rgba(139,84,232,0.16), rgba(58,26,114,0.20));
+  cursor: pointer; text-align: center; min-width: 0;
+}
+.free-card:hover:not(:disabled) { border-style: solid; box-shadow: 0 0 16px rgba(139,84,232,0.3); }
+.free-card:active:not(:disabled) { transform: translateY(2px); }
+.free-card:disabled { opacity: 0.45; cursor: default; border-color: var(--seam); background: #1A1416; }
+.fc-glyph { font-size: 20px; line-height: 1; }
+.fc-title { font-family: var(--sign); font-size: 11.5px; letter-spacing: 0.05em; color: #E4D6FF; text-transform: uppercase; }
+.fc-sub { font-family: var(--led); font-size: 8.5px; color: var(--text-dim); font-variant-numeric: tabular-nums; }
+
+/* ---------- Entry gate --------------------------------------------------
+   Shown before the reels initialise. Two doors, and the free one is not the
+   consolation prize — it is the default, and it is stated plainly. */
+
+.gate {
+  position: fixed; inset: 0; z-index: 60;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 14px; padding: 26px 20px;
+  background:
+    radial-gradient(120% 80% at 50% 0%, rgba(255,90,31,0.20), transparent 62%),
+    linear-gradient(180deg, #120C0D 0%, #060304 100%);
+  text-align: center;
+}
+.gate[hidden] { display: none; }
+.gate-mark {
+  font-family: var(--sign); font-size: clamp(26px, 8vw, 40px); letter-spacing: 0.03em;
+  text-transform: uppercase; line-height: 1;
+  background: linear-gradient(180deg, var(--brass-hi), var(--magma));
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+  filter: drop-shadow(0 0 18px rgba(255,90,31,0.55));
+}
+.gate-kicker { font-family: var(--led); font-size: 9.5px; letter-spacing: 0.3em; color: var(--text-mute); text-transform: uppercase; }
+.gate-doors { display: flex; flex-direction: column; gap: 10px; width: 100%; max-width: 340px; margin-top: 8px; }
+.gate-door {
+  display: flex; flex-direction: column; gap: 4px; align-items: center;
+  padding: 15px 16px; border-radius: 11px; cursor: pointer; text-align: center;
+}
+.gate-door.free {
+  border: 2px solid var(--mini);
+  background: linear-gradient(180deg, rgba(33,179,155,0.24), rgba(12,79,68,0.34));
+}
+.gate-door.vip {
+  border: 2px solid var(--brass-hi);
+  background: linear-gradient(180deg, rgba(90,40,6,0.95), rgba(30,12,4,0.95));
+  box-shadow: 0 0 22px rgba(255,222,138,0.28);
+}
+.gd-title { font-family: var(--sign); font-size: 15px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text); }
+.gate-door.free .gd-title { color: #EAFBF6; }
+.gate-door.vip .gd-title { color: var(--brass-hi); }
+.gd-sub { font-family: var(--led); font-size: 9px; color: var(--text-dim); line-height: 1.6; }
+.gate-note {
+  font-family: var(--led); font-size: 8.5px; line-height: 1.8; color: var(--text-mute);
+  max-width: 340px; margin-top: 6px;
+}
+
+/* ---------- Ad break ----------------------------------------------------
+   Its own surface, not an overlay-styled one: an ad that dresses like the
+   game is a dark pattern. This one is plainly a different thing. */
+
+.adbreak {
+  position: fixed; inset: 0; z-index: 70;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 12px; padding: 22px 18px;
+  background: rgba(4,3,4,0.96);
+}
+.adbreak[hidden] { display: none; }
+.ad-chrome {
+  width: 100%; max-width: 380px;
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+}
+.ad-label { font-family: var(--led); font-size: 8.5px; letter-spacing: 0.26em; color: var(--text-mute); text-transform: uppercase; }
+.ad-close {
+  font-family: var(--led); font-size: 10px; letter-spacing: 0.1em;
+  color: var(--text); background: #1E1719; border: 1px solid var(--seam);
+  border-radius: 6px; padding: 7px 12px; cursor: pointer; white-space: nowrap;
+}
+.ad-close:disabled { color: var(--text-mute); cursor: default; }
+.ad-stage {
+  width: 100%; max-width: 380px; aspect-ratio: 16 / 10;
+  position: relative; overflow: hidden;
+  border-radius: 10px; border: 1px solid var(--seam);
+  background: #0B0709;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 8px; padding: 18px; text-align: center;
+}
+.ad-stage video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.ad-stage video[hidden] { display: none; }
+.ad-fallback { position: relative; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.ad-fallback[hidden] { display: none; }
+.ad-glyph { font-size: 40px; line-height: 1; }
+.ad-title { font-family: var(--sign); font-size: 17px; line-height: 1.25; color: var(--text); }
+.ad-body { font-family: var(--ui); font-size: 12px; color: var(--text-dim); max-width: 26ch; }
+.ad-cta {
+  display: inline-block; margin-top: 6px;
+  font-family: var(--sign); font-size: 12px; letter-spacing: 0.04em; text-transform: uppercase;
+  color: #0B0709; background: var(--brass-hi); border-radius: 7px;
+  padding: 9px 18px; text-decoration: none;
+}
+.ad-progress { width: 100%; max-width: 380px; height: 3px; border-radius: 3px; background: #1E1719; overflow: hidden; }
+.ad-progress i { display: block; height: 100%; width: 0; background: var(--magma); transition: width 200ms linear; }
+.ad-reward { font-family: var(--led); font-size: 9.5px; letter-spacing: 0.1em; color: var(--mini); text-transform: uppercase; }
+
+/* ---------- VIP skin ----------------------------------------------------
+   Bought with the High Roller tier. It only recolours the cabinet trim — no
+   mechanic, no odds, no advantage, which keeps it a cosmetic. */
+
+.is-vip {
+  --brass:    #C9D4FF;
+  --brass-hi: #F1F4FF;
+  --brass-lo: #3E4A85;
+  --graphite:   #10121C;
+  --graphite-2: #191E30;
+  --oxblood:    #0B1030;
+}
+/* A purchase is never dressed as a game action — the paid button wears the
+   store's price colour, not the green of SPIN and COLLECT. */
+.overlay-btn.is-price {
+  background: linear-gradient(180deg, #E8391F, #8E1F12);
+  border-color: #4A0F08;
+  color: #FFF3E2;
+  box-shadow: 0 5px 0 #4A0F08;
+}
+.overlay-btn.is-price:active { box-shadow: 0 2px 0 #4A0F08; }
+
+.vip-badge {
+  display: inline-block;
+  font-family: var(--led); font-size: 7.5px; letter-spacing: 0.2em;
+  color: #0B0F1E; background: var(--brass-hi); border-radius: 999px;
+  padding: 2px 7px; margin-left: 7px; vertical-align: middle;
+  text-transform: none;
+}
+.vip-badge[hidden] { display: none; }
+
+.credits-btn {
+  font-family: var(--sign); font-size: 11px; letter-spacing: 0.06em;
+  color: #04241C; background: linear-gradient(180deg, #4FE7C6, #21B39B);
+  border: 1px solid #0C4F44; border-radius: 5px; padding: 6px 10px; cursor: pointer;
+  text-transform: uppercase; white-space: nowrap;
+}
+
+/* ---------- Feel bench --------------------------------------------------
+   Deliberately not of the cabinet's world: this is the studio's bench, so it
+   is cold blue and monospace where the machine is brass and heavy sans. */
+
+.feel-btn {
+  font-family: var(--led);
+  font-size: 8.5px;
+  letter-spacing: 0.16em;
+  color: #6AA9D8;
+  background: transparent;
+  border: 1px solid #2C4A5E;
+  border-radius: 3px;
+  padding: 3px 8px;
+  cursor: pointer;
+  flex: none;
+}
+.feel-btn:hover { background: rgba(106, 169, 216, 0.14); }
+
+.feel-drawer {
+  position: absolute;
+  left: 0; right: 0; bottom: 0;
+  z-index: 50;
+  max-height: 86%;
+  overflow-y: auto;
+  background: #070C13;
+  border-top: 2px solid #2F6C9E;
+  transform: translateY(100%);
+  transition: transform 280ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  font-family: var(--led);
+}
+.feel-drawer.is-open { transform: none; }
+.fd-head {
+  position: sticky; top: 0;
+  background: #070C13;
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 10px 14px;
+  border-bottom: 1px solid #15242F;
+  font-size: 10px; letter-spacing: 0.2em; color: #6AA9D8;
+}
+.fd-close { background: none; border: none; color: #7E8B99; font-size: 15px; cursor: pointer; font-family: var(--led); }
+.fd-body { padding: 12px 14px 22px; display: flex; flex-direction: column; gap: 16px; }
+.fd-group { font-size: 8.5px; letter-spacing: 0.2em; color: #4A6377; margin-bottom: 8px; }
+
+.fd-presets { display: flex; gap: 6px; }
+.fd-preset {
+  flex: 1;
+  font-family: var(--led); font-size: 10px; letter-spacing: 0.1em;
+  color: #8FB6D4;
+  background: linear-gradient(180deg, #14202B, #0C141C);
+  border: 1px solid #22394A;
+  border-radius: 4px;
+  padding: 8px 4px;
+  cursor: pointer;
+}
+.fd-preset.is-on { color: #04240E; background: linear-gradient(180deg, #4EE07A, #1E9E48); border-color: #0C5A26; }
+
+.fd-knob { margin-bottom: 11px; }
+.fd-top { display: flex; justify-content: space-between; font-size: 10px; color: #8FA7BC; margin-bottom: 4px; }
+.fd-top b { color: var(--win); font-variant-numeric: tabular-nums; }
+.fd-knob input[type="range"] {
+  -webkit-appearance: none; appearance: none;
+  width: 100%; height: 18px; background: transparent; cursor: pointer;
+}
+.fd-knob input[type="range"]::-webkit-slider-runnable-track { height: 4px; background: #15242F; border-radius: 2px; }
+.fd-knob input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none;
+  width: 15px; height: 15px; margin-top: -5.5px; border-radius: 50%;
+  background: #2F6C9E; border: 1px solid #070C13;
+}
+.fd-knob input[type="range"]::-moz-range-track { height: 4px; background: #15242F; border-radius: 2px; }
+.fd-knob input[type="range"]::-moz-range-thumb {
+  width: 14px; height: 14px; border-radius: 50%; background: #2F6C9E; border: 1px solid #070C13;
+}
+
+.fd-switch {
+  display: flex; align-items: center; justify-content: space-between;
+  font-size: 11px; color: #8FA7BC; padding: 7px 0; border-bottom: 1px solid #101C25;
+}
+.fd-switch input { accent-color: #2F6C9E; width: 17px; height: 17px; }
+
+.fd-note { font-size: 9.5px; line-height: 1.6; color: #4A6377; margin-top: 8px; }
+.fd-note code { color: var(--win); }
+
+.fd-ruler { display: flex; flex-direction: column; gap: 4px; }
+.fd-row { display: grid; grid-template-columns: 74px 1fr 46px; align-items: center; gap: 6px; font-size: 9px; }
+.fd-name { color: #8FA7BC; letter-spacing: 0.06em; }
+.fd-track { position: relative; height: 11px; background: #040910; border: 1px solid #15242F; }
+.fd-bar { position: absolute; top: 0; bottom: 0; border-radius: 1px; }
+.fd-ms { color: var(--win); text-align: right; font-variant-numeric: tabular-nums; }
+.fd-total { font-size: 9px; color: #4A6377; letter-spacing: 0.12em; text-align: right; margin-top: 3px; }
+
+.sr-only {
+  position: absolute; width: 1px; height: 1px; padding: 0;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+:focus-visible { outline: 2px solid var(--brass-hi); outline-offset: 3px; }
+
+@media (max-width: 720px) {
+  :root { --cell: 52px; }
+  .glass { flex-direction: column; }
+  .rail { width: auto; flex-direction: row; }
+  .buy { flex-direction: row; gap: 8px; justify-content: center; }
+  .deck { grid-template-columns: 1fr; justify-items: center; }
+  .controls { align-items: center; }
+  .spin { width: 92px; height: 92px; font-size: 16px; }
+  .overlay.store { padding: 14px 12px; }
+  .daily { flex-direction: column; align-items: stretch; gap: 10px; text-align: center; }
+  .daily-btn { width: 100%; }
+  .jp { padding: 7px 3px 8px; }
+  .marquee-head { flex-direction: column; gap: 2px; align-items: flex-start; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reel.is-spinning .strip { animation-duration: 600ms; }
+  .reel.is-spinning .sym { filter: none; }
+  .sym.is-win, .jp.is-hit, .sym[data-id="WILD"]::after { animation: none !important; }
+  .coin { display: none; }
+  .reel.is-landing .strip { transition-duration: 120ms; }
+}
+</style>
+
+<div class="cabinet" id="cabinet">
+
+  <!-- ============ 1. JACKPOT HEADER & METER BAR ============ -->
+  <div class="marquee">
+    <div class="marquee-head">
+      <span class="machine-name">High Limit — Brass Room<span class="vip-badge" id="vipBadge" hidden>VIP</span></span>
+      <span class="machine-sub">5×3 · 20 LINES · CREDITS ONLY — NO CASH VALUE, NO PAYOUTS</span>
+    </div>
+    <div class="jackpots" id="jackpots"></div>
+
+    <button class="vault" id="vault" type="button" aria-label="Piggy vault">
+      <span class="vault-body" id="vaultBody">🐷</span>
+      <span class="vault-meta">
+        <span class="vault-amount" id="vaultAmount">0</span>
+        <span class="vault-track"><span class="vault-fill" id="vaultFill"></span></span>
+      </span>
+    </button>
+  </div>
+  <div class="brass-rule"></div>
+
+  <!-- ============ 2. MAIN PLAYFIELD & REEL ENGINE ============ -->
+  <div class="glass">
+    <div class="playfield">
+      <div class="hw-strip" id="hwStrip" hidden>
+        <span id="hwLabel">HOLD &amp; WIN</span>
+        <span class="respins" id="hwPips"></span>
+        <span id="hwTotal">0</span>
+      </div>
+      <div class="cash-meter" id="cashMeter">
+        <span class="cm-label">CASH METER</span>
+        <span class="cm-track"><span class="cm-fill" id="cmFill"></span></span>
+        <span class="cm-count" id="cmCount">0/12</span>
+      </div>
+      <div class="reels" id="reels"></div>
+      <div class="paylines" id="paylines" aria-hidden="true">
+        <svg viewBox="0 0 100 100" preserveAspectRatio="none" id="paylineSvg"></svg>
+      </div>
+    </div>
+
+    <aside class="rail">
+      <div class="rail-label">BUY FEATURE</div>
+      <button class="buy" id="buyFree" type="button">
+        <span class="buy-title">Free<br>Spins</span>
+        <span class="buy-price" id="buyFreePrice">0</span>
+        <span class="buy-note">80× BET</span>
+      </button>
+      <button class="buy" id="buyHold" type="button">
+        <span class="buy-title">Hold<br>&amp; Win</span>
+        <span class="buy-price" id="buyHoldPrice">0</span>
+        <span class="buy-note">120× BET</span>
+      </button>
+    </aside>
+  </div>
+
+  <div class="brass-rule"></div>
+
+  <!-- ============ 4. BOTTOM HUD & CONTROLS ============ -->
+  <div class="deck">
+    <div class="meters">
+      <div class="meter balance">
+        <div class="meter-label">BALANCE</div>
+        <div class="meter-value" id="mBalance">0</div>
+      </div>
+      <div class="meter">
+        <div class="meter-label">TOTAL BET</div>
+        <div class="meter-value" id="mBet">0</div>
+      </div>
+      <div class="meter win">
+        <div class="meter-label">WIN</div>
+        <div class="meter-value" id="mWin">0</div>
+      </div>
+      <button class="credits-btn" id="storeBtn" type="button">+ Credits</button>
+    </div>
+
+    <div class="spin-wrap">
+      <button class="spin" id="spinBtn" type="button">Spin</button>
+      <div class="spin-hint" id="spinHint">PLACE YOUR BET</div>
+    </div>
+
+    <div class="controls">
+      <div class="control-row">
+        <span class="ctl-group-label">PER LINE</span>
+        <select class="ctl" id="denomSel" aria-label="Credits per line">
+          <option value="0.01">1</option>
+          <option value="0.05">5</option>
+          <option value="0.10">10</option>
+          <option value="1.00">100</option>
+        </select>
+      </div>
+      <div class="control-row">
+        <span class="ctl-group-label">BET</span>
+        <button class="ctl step" id="betDown" type="button" aria-label="Decrease bet">−</button>
+        <span class="ctl" id="betLevel" style="cursor:default; min-width:74px; text-align:center;">×1</span>
+        <button class="ctl step" id="betUp" type="button" aria-label="Increase bet">+</button>
+        <button class="ctl" id="betMax" type="button">MAX</button>
+      </div>
+      <div class="control-row">
+        <span class="ctl-group-label">AUTO</span>
+        <button class="ctl auto" data-n="10" type="button">10</button>
+        <button class="ctl auto" data-n="25" type="button">25</button>
+        <button class="ctl auto" data-n="50" type="button">50</button>
+        <button class="ctl auto" data-n="100" type="button">100</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ 3. BONUS MECHANICS & OVERLAYS ============ -->
+
+  <div class="overlay" id="ovFeature" hidden>
+    <div class="overlay-kicker" id="ovFeatureKicker">FEATURE TRIGGERED</div>
+    <h2 class="overlay-title" id="ovFeatureTitle">Free Spins</h2>
+    <div class="overlay-tally" id="ovFeatureCount">10 SPINS</div>
+    <p class="overlay-body" id="ovFeatureBody">All wins pay at a 3× multiplier.</p>
+    <button class="overlay-btn" id="ovFeatureBtn" type="button">Start</button>
+  </div>
+
+  <div class="overlay" id="ovBigWin" hidden>
+    <div class="overlay-kicker">CONGRATULATIONS</div>
+    <h2 class="overlay-title" id="ovBigTitle">Big Win</h2>
+    <div class="overlay-tally" id="ovBigTally">0</div>
+    <p class="overlay-body" id="ovBigBody"></p>
+    <button class="overlay-btn" id="ovBigBtn" type="button">Collect</button>
+  </div>
+
+  <div class="overlay" id="ovHoldEnd" hidden>
+    <div class="overlay-kicker">HOLD &amp; WIN COMPLETE</div>
+    <h2 class="overlay-title" id="ovHoldTitle">Cash Collected</h2>
+    <div class="overlay-tally" id="ovHoldTally">0</div>
+    <p class="overlay-body" id="ovHoldBody"></p>
+    <button class="overlay-btn" id="ovHoldBtn" type="button">Collect</button>
+  </div>
+
+  <div class="overlay store" id="ovStore" hidden>
+    <div class="store-head">
+      <div class="overlay-kicker">CREDIT STORE</div>
+      <button class="store-close" id="storeClose" aria-label="Close store">✕</button>
+    </div>
+
+    <div class="daily" id="dailyCard">
+      <div class="daily-left">
+        <div class="daily-title">Daily Credits</div>
+        <div class="daily-sub" id="dailySub">Free, every day. No purchase needed.</div>
+      </div>
+      <button class="daily-btn" id="dailyBtn" type="button">Claim 5,000</button>
+    </div>
+
+    <button class="vault-offer" id="vaultOffer" type="button" hidden>
+      <span class="vo-pig">🐷</span>
+      <span class="vo-copy">
+        <span class="vo-title">Crack the Vault</span>
+        <span class="vo-sub"><b id="voAmount">0</b> credits banked from your spins</span>
+      </span>
+      <span class="vo-price" id="voPrice">$2.99</span>
+    </button>
+
+    <div class="frees">
+      <button class="free-card" id="adBtn" type="button">
+        <span class="fc-glyph">▶</span>
+        <span class="fc-title">Watch &amp; Earn</span>
+        <span class="fc-sub" id="adSub">+500 credits</span>
+      </button>
+      <button class="free-card" id="wheelBtn" type="button">
+        <span class="fc-glyph">🎡</span>
+        <span class="fc-title">Daily Wheel</span>
+        <span class="fc-sub" id="wheelSub">100 – 2,500</span>
+      </button>
+    </div>
+
+    <div class="bundles" id="bundles"></div>
+
+    <p class="store-note">
+      <b id="storeSpins">—</b><br>
+      Credits are for play only. They have no cash value, cannot be withdrawn,
+      and nothing here pays out money. Purchases in this prototype are
+      <b>simulated</b> — no payment is taken.
+    </p>
+  </div>
+
+  <div class="overlay" id="ovRescue" hidden>
+    <div class="overlay-kicker">DON'T LOSE IT</div>
+    <h2 class="overlay-title" id="rescueTitle">You Were So Close</h2>
+    <p class="overlay-body" id="rescueBody"></p>
+    <button class="overlay-btn is-price" id="rescueBuy" type="button">500 credits — $0.99</button>
+    <button class="btn ghost" id="rescueSkip" type="button" style="font-family:var(--led);font-size:11px;letter-spacing:0.14em;color:var(--text-dim);background:none;border:1px solid var(--seam);border-radius:6px;padding:9px 18px;cursor:pointer;">No thanks</button>
+  </div>
+
+  <div class="crack" id="crackOverlay" hidden>
+    <div class="crack-title" id="crackTitle">Cracking the Vault</div>
+    <div class="crack-pig" id="crackPig">🐷</div>
+    <div class="crack-amount" id="crackAmount">0</div>
+  </div>
+
+  <!-- ============ EntryGate — access tier, chosen before the reels boot ============ -->
+  <div class="gate" id="entryGate" hidden>
+    <div class="gate-kicker">Social Casino · Play Money</div>
+    <div class="gate-mark">High Limit</div>
+    <div class="gate-doors">
+      <button class="gate-door free" id="gateFree" type="button">
+        <span class="gd-title">Play Free</span>
+        <span class="gd-sub">10,000 credits to start · ad-supported<br>Earn more any time by watching</span>
+      </button>
+      <button class="gate-door vip" id="gateVip" type="button">
+        <span class="gd-title">Ad-Free · $2.99</span>
+        <span class="gd-sub">15,000 credits · no ads, ever<br>One-time, not a subscription</span>
+      </button>
+    </div>
+    <p class="gate-note">
+      Credits are for play only. They have no cash value, cannot be
+      withdrawn, and nothing here pays out money. Purchases in this
+      prototype are <b>simulated</b> — no payment is taken.
+    </p>
+  </div>
+
+  <!-- ============ AdBreakModal — rewarded + interstitial video ============ -->
+  <div class="adbreak" id="adBreak" hidden>
+    <div class="ad-chrome">
+      <span class="ad-label" id="adLabel">Advertisement</span>
+      <button class="ad-close" id="adClose" type="button" disabled>5</button>
+    </div>
+    <div class="ad-stage">
+      <video id="adVideo" playsinline muted hidden></video>
+      <div class="ad-fallback" id="adFallback">
+        <span class="ad-glyph" id="adGlyph">📒</span>
+        <span class="ad-title" id="adTitle">Bookkeeper in a Box</span>
+        <span class="ad-body" id="adBody"></span>
+        <a class="ad-cta" id="adCta" href="#" target="_blank" rel="noopener noreferrer">Learn more</a>
+      </div>
+    </div>
+    <div class="ad-progress"><i id="adBar"></i></div>
+    <div class="ad-reward" id="adRewardNote" hidden>Watch to the end for +500 credits</div>
+  </div>
+
+  <!-- ============ STATE MACHINE READOUT ============ -->
+  <div class="devbar" id="devbar" hidden>
+    <button class="feel-btn" id="feelBtn" type="button" aria-expanded="false">FEEL</button>
+    <span>STATE</span>
+    <span class="dev-state" id="devState">IDLE</span>
+    <span class="dev-trail" id="devTrail"></span>
+  </div>
+
+  <aside class="feel-drawer" id="feelDrawer" aria-label="Gameplay feel controls">
+    <div class="fd-head">
+      <span>FEEL BENCH</span>
+      <button class="fd-close" id="feelClose" aria-label="Close feel controls">✕</button>
+    </div>
+    <div class="fd-body">
+
+      <div>
+        <div class="fd-group">PRESETS</div>
+        <div class="fd-presets">
+          <button class="fd-preset" data-preset="snappy" type="button">Snappy</button>
+          <button class="fd-preset is-on" data-preset="default" type="button">Default</button>
+          <button class="fd-preset" data-preset="dramatic" type="button">Dramatic</button>
+        </div>
+        <p class="fd-note">Three whole feels rather than six sliders. Spin a few of each before reaching for the knobs.</p>
+      </div>
+
+      <div>
+        <div class="fd-group">PACING (MS)</div>
+        <div class="fd-knob">
+          <div class="fd-top"><span>Spin-up before first reel</span><b id="vSpin">520</b></div>
+          <input type="range" id="kSpin" min="150" max="2000" step="10" value="520">
+        </div>
+        <div class="fd-knob">
+          <div class="fd-top"><span>Stagger between reels</span><b id="vStagger">160</b></div>
+          <input type="range" id="kStagger" min="0" max="500" step="10" value="160">
+        </div>
+        <div class="fd-knob">
+          <div class="fd-top"><span>Anticipation hold</span><b id="vAnt">700</b></div>
+          <input type="range" id="kAnt" min="0" max="2500" step="50" value="700">
+        </div>
+        <div class="fd-knob">
+          <div class="fd-top"><span>Settle before wins read</span><b id="vSettle">320</b></div>
+          <input type="range" id="kSettle" min="0" max="1200" step="20" value="320">
+        </div>
+        <div class="fd-knob">
+          <div class="fd-top"><span>Per-payline highlight</span><b id="vWinLine">900</b></div>
+          <input type="range" id="kWinLine" min="200" max="2000" step="20" value="900">
+        </div>
+        <div class="fd-knob">
+          <div class="fd-top"><span>Big-win tally roll</span><b id="vTally">1600</b></div>
+          <input type="range" id="kTally" min="400" max="5000" step="100" value="1600">
+        </div>
+      </div>
+
+      <div>
+        <div class="fd-group">SENSES</div>
+        <label class="fd-switch"><span>Sound</span><input type="checkbox" id="kSound"></label>
+        <label class="fd-switch"><span>Voice callouts</span><input type="checkbox" id="kVoice" checked></label>
+        <label class="fd-switch"><span>Haptics (mobile)</span><input type="checkbox" id="kHaptics" checked></label>
+        <div class="fd-knob" style="margin-top:11px;">
+          <div class="fd-top"><span>Particle intensity</span><b id="vParticles">100%</b></div>
+          <input type="range" id="kParticles" min="0" max="200" step="10" value="100">
+        </div>
+        <p class="fd-note">Audio is synthesised so this file ships no assets. Cue names map to the intended files — see <code>SFX_FILES</code>.</p>
+      </div>
+
+      <div>
+        <div class="fd-group">LAST SPIN — MEASURED</div>
+        <div class="fd-ruler" id="fdRuler"></div>
+        <div class="fd-total" id="fdTotal">spin once to measure</div>
+      </div>
+
+    </div>
+  </aside>
+
+  <p class="sr-only" id="live" role="status" aria-live="polite"></p>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  /* =====================================================================
+     3. REEL SPIN STATE MACHINE
+     ---------------------------------------------------------------------
+     Every screen transition goes through dispatch(). An event that is not
+     legal from the current state is refused and logged rather than silently
+     applied — which is what stops a slot from paying twice, spinning while
+     a bonus is open, or losing a respin to a double tap.
+     ===================================================================== */
+
+  const MACHINE = {
+    IDLE:          { SPIN: 'SPIN_START' },
+    SPIN_START:    { ARMED: 'SPINNING' },
+    SPINNING:      { STOP: 'REELS_LANDING' },
+    REELS_LANDING: { LANDED: 'EVALUATE' },
+    EVALUATE:      {
+      PAY: 'WIN_PRESENT',
+      HOLD: 'HOLD_INTRO',
+      FREE: 'FEATURE_INTRO',
+      NONE: 'SETTLE',
+    },
+    WIN_PRESENT:   { BIG: 'BIG_WIN', DONE: 'SETTLE' },
+    BIG_WIN:       { DONE: 'SETTLE' },
+    FEATURE_INTRO: { DONE: 'FREE_SPINS' },
+    FREE_SPINS:    { SPIN: 'SPIN_START', DONE: 'SETTLE' },
+    HOLD_INTRO:    { DONE: 'HOLD_RESPIN' },
+    HOLD_RESPIN:   { AGAIN: 'HOLD_RESPIN', DONE: 'HOLD_END' },
+    HOLD_END:      { DONE: 'SETTLE' },
+    SETTLE:        { DONE: 'IDLE' },
+  };
+
+  let stateName = 'IDLE';
+  const trail = [];
+
+  function can(event) {
+    return Boolean(MACHINE[stateName] && MACHINE[stateName][event]);
+  }
+
+  function dispatch(event) {
+    const next = MACHINE[stateName] && MACHINE[stateName][event];
+    if (!next) {
+      console.warn('[machine] refused ' + event + ' from ' + stateName);
+      return false;
+    }
+    trail.push(stateName + '→' + event);
+    if (trail.length > 6) trail.shift();
+    stateName = next;
+    paintMachine();
+    return true;
+  }
+
+  function paintMachine() {
+    $('devState').textContent = stateName;
+    $('devTrail').innerHTML = trail.map(function (t) { return '<b>' + t + '</b>'; }).join(' · ');
+  }
+
+  /* =====================================================================
+     MATH MODEL — reel strips, paytable, paylines
+     ===================================================================== */
+
+  const SYMBOLS = {
+    '10':      { kind: 'royal', art: '10', suit: 'cool', pay: [0, 0, 5, 15, 40] },
+    'J':       { kind: 'royal', art: 'J',  suit: 'cool', pay: [0, 0, 5, 20, 50] },
+    'Q':       { kind: 'royal', art: 'Q',  suit: 'hot',  pay: [0, 0, 8, 25, 60] },
+    'K':       { kind: 'royal', art: 'K',  suit: 'hot',  pay: [0, 0, 10, 30, 80] },
+    'A':       { kind: 'royal', art: 'A',  suit: 'hot',  pay: [0, 0, 12, 40, 100] },
+    'BAR':     { kind: 'high',  art: '🥇', label: 'GOLD BARS', pay: [0, 0, 20, 60, 150] },
+    'GEM':     { kind: 'high',  art: '🔶', label: 'MAGMA GEM', pay: [0, 0, 25, 80, 200] },
+    'DIAMOND': { kind: 'high',  art: '💎', label: 'DIAMOND',   pay: [0, 0, 40, 120, 300] },
+    'VOLCANO': { kind: 'high',  art: '🌋', label: 'ERUPTION',  pay: [0, 0, 60, 200, 500] },
+    'SEVEN':   { kind: 'high',  art: '7️⃣', label: 'FLAMING 7', pay: [0, 0, 100, 400, 1000] },
+    'WILD':    { kind: 'wild',  art: 'WILD', pay: [0, 0, 100, 400, 1000] },
+    'SCATTER': { kind: 'scatter', art: '🔥', label: 'FIREBALL', pay: [0, 0, 0, 0, 0] },
+    'CASH':    { kind: 'cash',  art: '💰', pay: [0, 0, 0, 0, 0] },
+  };
+
+  /* Per-reel strips. Weighting lives here — CASH and SCATTER are deliberately
+     scarce, and WILD never lands on reel 1 (a common house rule that keeps
+     five-of-a-kind wild lines from being trivially cheap). */
+  /* Trigger rates measured over 3,000 drawn grids with this weighting:
+       free spins (3+ scatters) ~0.6% of spins, about 1 in 170
+       hold & win (6+ cash)     ~0.2% of spins, about 1 in 500
+     Two scatters per strip on reels 2 and 4 gave 3.33% — one feature every 30
+     spins — which is why they are not there. */
+  const BASE_STRIP = [
+    '10','J','Q','K','A','10','J','Q','K','A','BAR','GEM','10','J','Q',
+    'DIAMOND','10','J','K','A','BAR','VOLCANO','Q','K','A','GEM','SEVEN','10','J','Q',
+  ];
+  const STRIPS = [0, 1, 2, 3, 4].map(function (r) {
+    const s = BASE_STRIP.slice();
+    if (r > 0) { s.push('WILD', 'WILD'); }
+    s.push('SCATTER');            // exactly one per strip — see the note below
+    s.push('CASH', 'CASH');
+    return s;
+  });
+
+  /* 20 lines on a 5×3 grid, written as the row index per reel. */
+  const PAYLINES = [
+    [1,1,1,1,1], [0,0,0,0,0], [2,2,2,2,2], [0,1,2,1,0], [2,1,0,1,2],
+    [0,0,1,2,2], [2,2,1,0,0], [1,0,0,0,1], [1,2,2,2,1], [0,1,1,1,0],
+    [2,1,1,1,2], [1,0,1,2,1], [1,2,1,0,1], [0,0,1,0,0], [2,2,1,2,2],
+    [1,1,0,1,1], [1,1,2,1,1], [0,1,0,1,0], [2,1,2,1,2], [0,2,0,2,0],
+  ];
+
+  /* =====================================================================
+     ECONOMY — free-to-play with a daily allotment. Nothing here pays out;
+     credits have no cash value and cannot be cashed in. The only real money
+     that moves is an optional low buy-in for MORE PLAY, never for a prize.
+     ===================================================================== */
+
+  const ECON2 = {
+    dailyGrant: 50.00,        // 5,000 credits — see spinsPerGrant() for what that buys
+                              // (VIP doubles it; see dailyAmount())
+    cooldownMs: 24 * 60 * 60 * 1000,
+  };
+
+  /* Simulated store. The pitch is always "keep playing", never "win money
+     back". Every purchase emits PURCHASE_COMPLETE so a real build can swap
+     these handlers for Play Billing / RevenueCat without touching the game. */
+  const BUNDLES = [
+    { id: 'starter', price: '$0.99',  credits: 1000,  tag: 'STARTER HOOK', once: true,
+      note: '+3 free feature triggers', triggers: 3 },
+    { id: 'stack',   price: '$4.99',  credits: 15000,
+      note: '2× wins for 1 hour', boostMs: 60 * 60 * 1000 },
+    { id: 'vip',     price: '$19.99', credits: 75000, tag: 'VIP', vip: true,
+      note: '2× daily refill · VIP skin' },
+  ];
+
+  /** Offered only at the moment momentum would otherwise be lost. */
+  const RESCUE = { id: 'rescue', price: '$0.99', credits: 500 };
+
+  /** Ad-free upgrade sold at the gate, before a single reel turns. */
+  const VIP_GATE = { id: 'adfree', price: '$2.99', credits: 15000 };
+
+  /** Free tier boots with this much; it is the ad-supported side of the deal. */
+  const FREE_GATE_CREDITS = 10000;
+
+  /* ---- Rewarded video ----------------------------------------------------
+     Free credits in exchange for attention. This is the honest half of a
+     free-to-play economy: a player who never spends still has a lever, and
+     the inventory can be the operator's own products, which is why the
+     rotator takes arbitrary sources rather than an ad-network SDK. */
+  const AD_REWARD = 5.00;              // 500 credits per completed view
+  const AD_COUNTDOWN_S = 5;            // before the close button appears
+  const AD_EVERY_N_SPINS = 30;         // interstitial cadence for FREE tier
+
+  /* Configurable rotator. `sources` is tried in order; when none of them can
+     play — no network, a blocked host, an unsupported codec — the slot falls
+     back to the rendered card below, which keeps the same timing, the same
+     countdown and the same CTA. A published prototype nearly always lands on
+     the fallback, because a strict CSP blocks remote media; a native wrapper
+     with real MP4s will play the video instead. Nothing else changes. */
+  const AD_ROTATOR = [
+    {
+      id: 'bookkeeper',
+      title: 'Bookkeeper in a Box',
+      body: 'Automate your invoicing &amp; ledger.',
+      cta: 'See how it works',
+      href: 'https://invoice-scanner-restaurant-bookkeeper-f35e4x.v2.appdeploy.ai/',
+      glyph: '📒',
+      tint: '#2F6C9E',
+      sources: [
+        // { src: 'https://cdn.example.com/ads/bookkeeper.mp4', type: 'video/mp4' },
+        // { src: 'https://cdn.example.com/ads/bookkeeper.webm', type: 'video/webm' },
+      ],
+    },
+    {
+      id: 'omnilocal',
+      title: 'OmniLocal Marketing Suite',
+      body: 'One dashboard for every local channel.',
+      cta: 'Start free',
+      href: 'https://example.com/omnilocal',
+      glyph: '📈',
+      tint: '#C43F8B',
+      sources: [],
+    },
+  ];
+
+  /* ---- Daily wheel -------------------------------------------------------
+     One free spin a day, separate from the daily grant so there are two
+     reasons to open the app. The band is wide enough that the top prize is
+     worth chasing and common enough at the bottom that it stays honest. */
+  const WHEEL_PRIZES = [1.00, 2.00, 3.00, 5.00, 7.50, 10.00, 15.00, 25.00];  // 100 .. 2,500
+  const WHEEL_WEIGHTS = [26, 22, 17, 13, 9, 7, 4, 2];
+
+  const LS_STARTER = 'cabinet:starterUsed';
+  const LS_VIP = 'cabinet:vip';
+  const LS_TIER = 'cabinet:tier';
+  const LS_TRIGGERS = 'cabinet:triggers';
+  const LS_BOOST = 'cabinet:boostUntil';
+  const LS_WHEEL = 'cabinet:lastWheel';
+
+  /* Tiny event bus. A native wrapper listens here for billing. */
+  const events = (function () {
+    const map = {};
+    return {
+      on: function (name, fn) { (map[name] = map[name] || []).push(fn); },
+      emit: function (name, payload) {
+        (map[name] || []).forEach(function (fn) {
+          try { fn(payload); } catch (e) { console.error('[events]', e); }
+        });
+      },
+    };
+  })();
+
+  /* ---- Piggy vault -------------------------------------------------------
+     A slice of every bet is banked visibly. Filling it is slow on purpose —
+     the pull is that the credits are already "yours", which is why cracking
+     converts. Rate is the top of the 5–10% band; capacity fills in roughly a
+     day and a half of daily allotments at the minimum bet, faster at higher
+     bets. Both are placeholders until a real simulation sets them. */
+  const VAULT = {
+    rate: 0.10,          // share of every bet banked
+    capacity: 7.50,      // 750 credits
+    price: '$2.99',
+  };
+
+  const LS_VAULT = 'cabinet:vault';
+  const LS_BALANCE = 'cabinet:balance';
+  const LS_CLAIM = 'cabinet:lastClaim';
+
+  function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+  function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* private mode */ } }
+
+  /** The number that actually decides the free tier: spins per daily grant. */
+  function spinsPerGrant() { return Math.floor(ECON2.dailyGrant / totalBet()); }
+
+  function msUntilClaim() {
+    const last = Number(lsGet(LS_CLAIM) || 0);
+    if (!last) return 0;
+    return Math.max(0, last + ECON2.cooldownMs - Date.now());
+  }
+
+  function fmtCountdown(ms) {
+    const t = Math.ceil(ms / 1000);
+    const h = String(Math.floor(t / 3600)).padStart(2, '0');
+    const m = String(Math.floor((t % 3600) / 60)).padStart(2, '0');
+    const sec = String(t % 60).padStart(2, '0');
+    return h + ':' + m + ':' + sec;
+  }
+
+  const CASH_VALUES = [1, 2, 3, 5, 10, 15, 25, 50];   // × total bet, roughly
+  const HOLD_HIT_RATE = 0.04;                        // see holdRespin()
+  const JACKPOT_SEED = { mini: 12.5, minor: 48, major: 620, grand: 9450 };
+  const JACKPOT_RATE = { mini: 0.004, minor: 0.006, major: 0.010, grand: 0.020 };
+
+  /* =====================================================================
+     FEEL — every number that decides how a spin *feels*, in one place and
+     live-adjustable from the drawer. Defaults are the values the cabinet
+     shipped with, so the drawer starts at the current baseline.
+     ===================================================================== */
+
+  const FEEL = {
+    spinMs:       520,   // spin-up before the first reel is allowed to land
+    staggerMs:    160,   // between reel stops — this is the rhythm
+    anticipateMs: 700,   // extra hold on a reel that could still complete a trigger
+    settleMs:     320,   // after the last reel lands, before wins are read
+    winLineMs:    900,   // per-payline highlight (compressed when many lines hit)
+    tallyMs:      1600,  // big-win counter roll
+    particles:    1.0,
+    sound:        false, // browsers block audio until a gesture; toggle turns it on
+    voice:        true,  // spoken callouts, audible only when sound is on
+    haptics:      true,
+  };
+
+  const BIG_WIN_X = 15;
+  const MEGA_WIN_X = 50;
+  const BUY_FREE_X = 80;
+  const BUY_HOLD_X = 120;
+  const RETRIGGER_SPINS = 10;
+  const CASH_METER_MAX = 12;      // cash symbols banked before a guaranteed feature
+
+  /* =====================================================================
+     STATE
+     ===================================================================== */
+
+  const S = {
+    balance: 500,
+    denom: 0.01,
+    lines: 20,
+    betLevel: 1,
+    maxBetLevel: 10,
+    win: 0,
+    grid: [],            // [reel][row] symbol id
+    locked: [],          // [reel][row] cash value or null
+    respins: 0,
+    holdTotal: 0,
+    freeSpins: 0,
+    freeMult: 1,
+    inFreeSpins: false,
+    autoRemaining: 0,
+    jackpots: Object.assign({}, JACKPOT_SEED),
+    pendingWin: 0,
+    boughtFeature: null,
+    cashCollected: 0,
+    autoTotal: 0,
+    vault: 0,
+
+    // Monetisation / access state. userTier is set by the entry gate before
+    // a reel ever turns, and decides whether ads are ever shown at all.
+    userTier: null,      // 'FREE' | 'VIP'
+    triggers: 0,         // free feature triggers bought with the starter pack
+    boostUntil: 0,       // epoch ms; wins are doubled until then
+    spinsSinceAd: 0,     // interstitial cadence counter (FREE tier only)
+    reupOffered: false,  // the out-of-credits ad is offered once per dry spell
+    lastScatters: 0,     // read by rescueWorthy() when the balance runs out
+  };
+
+  /* ---------- Audio -------------------------------------------------------
+     Synthesised so the file ships no assets and every cue is instant. The
+     voicing is deliberately low and resonant — a cabinet thunks, it does not
+     beep. Each cue names the asset it stands in for, so a sound designer can
+     swap them one at a time. */
+
+  const SFX_FILES = {
+    spinStart:  'sfx/reel_spin_start.wav',
+    reelStop:   'sfx/reel_stop_{n}.wav',
+    anticipate: 'sfx/anticipation_riser.wav',
+    winTick:    'sfx/line_win_tick.wav',
+    bigWin:     'sfx/win_big.wav',
+    coin:       'sfx/coin_land.wav',
+    lock:       'sfx/cash_lock.wav',
+    jackpot:    'sfx/jackpot_grand.wav',
+  };
+
+  let ac = null;
+  function audio() {
+    if (!FEEL.sound) return null;
+    const Ctor = window.AudioContext || window.webkitAudioContext;
+    if (!Ctor) return null;
+    if (!ac) ac = new Ctor();
+    if (ac.state === 'suspended') ac.resume();
+    return ac;
+  }
+
+  function voice(ctx, o) {
+    const osc = ctx.createOscillator();
+    const amp = ctx.createGain();
+    const t0 = ctx.currentTime + (o.at || 0);
+    const dur = o.dur;
+    osc.type = o.type || 'triangle';
+    osc.frequency.setValueAtTime(o.freq, t0);
+    if (o.slideTo) osc.frequency.exponentialRampToValueAtTime(o.slideTo, t0 + dur);
+    amp.gain.setValueAtTime(0.0001, t0);
+    amp.gain.exponentialRampToValueAtTime(o.gain || 0.08, t0 + (o.attack || 0.008));
+    amp.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    osc.connect(amp).connect(ctx.destination);
+    osc.start(t0);
+    osc.stop(t0 + dur + 0.04);
+  }
+
+  /** Short filtered noise — the mechanical half of a reel stop. */
+  function thunk(ctx, at, gain) {
+    const len = Math.floor(ctx.sampleRate * 0.06);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3);
+    const src = ctx.createBufferSource();
+    const lp = ctx.createBiquadFilter();
+    const g = ctx.createGain();
+    lp.type = 'lowpass';
+    lp.frequency.value = 900;
+    g.gain.value = gain;
+    src.buffer = buf;
+    src.connect(lp).connect(g).connect(ctx.destination);
+    src.start(ctx.currentTime + at);
+  }
+
+  /* ---- Voices ------------------------------------------------------------
+     A cabinet is a mechanical object in a room, so every cue is built from a
+     tonal layer plus a physical one: noise for the mechanism, a sustained hum
+     for the motor, filtered bursts for metal. */
+
+  /** Filtered noise burst. `tone` picks the character: thud, click, or crash. */
+  function noise(ctx, at, dur, gain, filterType, freq, q) {
+    const len = Math.max(1, Math.floor(ctx.sampleRate * dur));
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.2);
+    }
+    const src = ctx.createBufferSource();
+    const f = ctx.createBiquadFilter();
+    const g = ctx.createGain();
+    f.type = filterType;
+    f.frequency.value = freq;
+    if (q) f.Q.value = q;
+    g.gain.value = gain;
+    src.buffer = buf;
+    src.connect(f).connect(g).connect(ctx.destination);
+    src.start(ctx.currentTime + at);
+    return src;
+  }
+
+  /** Detuned saw stack — the brass section. */
+  function brass(ctx, freq, at, dur, gain) {
+    [-7, 0, 7].forEach(function (cents, i) {
+      voice(ctx, {
+        freq: freq * Math.pow(2, cents / 1200),
+        at: at, dur: dur, type: 'sawtooth',
+        gain: (gain || 0.06) * (i === 1 ? 1 : 0.6),
+        attack: 0.03,
+      });
+    });
+  }
+
+  /* The reel motor: a sustained hum with a click track over it, running for
+     as long as the reels are actually moving. */
+  let motor = null;
+  function motorStart() {
+    const ctx = audio();
+    if (!ctx || motor) return;
+    const osc = ctx.createOscillator();
+    const sub = ctx.createOscillator();
+    const amp = ctx.createGain();
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 420;
+    osc.type = 'sawtooth';
+    osc.frequency.value = 92;
+    sub.type = 'sine';
+    sub.frequency.value = 46;
+    amp.gain.setValueAtTime(0.0001, ctx.currentTime);
+    amp.gain.exponentialRampToValueAtTime(0.05, ctx.currentTime + 0.12);
+    osc.connect(lp); sub.connect(lp);
+    lp.connect(amp).connect(ctx.destination);
+    osc.start(); sub.start();
+
+    // Soft reel clicks riding on the hum.
+    const clicks = setInterval(function () {
+      const c = audio();
+      if (c) noise(c, 0, 0.012, 0.05, 'bandpass', 2600, 6);
+    }, 62);
+
+    motor = { osc: osc, sub: sub, amp: amp, clicks: clicks };
+  }
+
+  function motorStop() {
+    if (!motor) return;
+    const ctx = audio();
+    clearInterval(motor.clicks);
+    if (ctx) {
+      try {
+        motor.amp.gain.cancelScheduledValues(ctx.currentTime);
+        motor.amp.gain.setValueAtTime(motor.amp.gain.value, ctx.currentTime);
+        motor.amp.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.12);
+        motor.osc.stop(ctx.currentTime + 0.2);
+        motor.sub.stop(ctx.currentTime + 0.2);
+      } catch (e) { /* already stopped */ }
+    }
+    motor = null;
+  }
+
+  function cue(name, arg) {
+    const ctx = audio();
+    if (!ctx) return;
+
+    if (name === 'spinStart') {
+      // Latch release, then the motor takes over.
+      noise(ctx, 0, 0.05, 0.28, 'highpass', 1800);
+      voice(ctx, { freq: 300, slideTo: 120, dur: 0.2, type: 'sawtooth', gain: 0.05 });
+
+    } else if (name === 'reelStop') {
+      // Deep bass drop plus the mechanical latch catching.
+      const i = arg || 0;
+      voice(ctx, { freq: 80 + i * 5, slideTo: 42, dur: 0.24, type: 'triangle', gain: 0.22, attack: 0.004 });
+      noise(ctx, 0, 0.035, 0.30, 'bandpass', 3400 + i * 240, 8);
+      noise(ctx, 0.012, 0.05, 0.14, 'highpass', 5200);
+
+    } else if (name === 'anticipate') {
+      // Fast rising sweep, 400 -> 1200Hz, over an accelerating pulse.
+      const dur = (arg || 700) / 1000;
+      voice(ctx, { freq: 400, slideTo: 1200, dur: dur, type: 'sawtooth', gain: 0.075 });
+      voice(ctx, { freq: 200, slideTo: 600, dur: dur, type: 'square', gain: 0.05 });
+      const hits = Math.max(4, Math.round(dur * 7));
+      for (let i = 0; i < hits; i++) {
+        const t = (i / hits) * dur * (1 - i / (hits * 2.6));   // accelerating
+        voice(ctx, { freq: 66, at: t, dur: 0.085, type: 'sine', gain: 0.14 });
+        noise(ctx, t, 0.02, 0.1, 'bandpass', 2200, 5);
+      }
+
+    } else if (name === 'winTick') {
+      // Crisp bells climbing as the counter rolls.
+      const step = Math.min(arg || 0, 11);
+      voice(ctx, { freq: 784 * Math.pow(2, step / 12), dur: 0.13, type: 'sine', gain: 0.09, attack: 0.003 });
+      voice(ctx, { freq: 1568 * Math.pow(2, step / 12), dur: 0.09, type: 'sine', gain: 0.035 });
+
+    } else if (name === 'cymbal') {
+      noise(ctx, 0, 1.5, 0.16, 'highpass', 4200);
+      noise(ctx, 0, 0.9, 0.09, 'bandpass', 7600, 1.2);
+
+    } else if (name === 'bigWin') {
+      // Brass fanfare, then a siren arpeggio over the top.
+      [261.63, 329.63, 392.00, 523.25].forEach(function (f, i) {
+        brass(ctx, f, i * 0.11, 0.85 - i * 0.06, 0.075);
+      });
+      voice(ctx, { freq: 65.41, dur: 1.1, type: 'sine', gain: 0.16 });
+      [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach(function (f, i) {
+        voice(ctx, { freq: f, at: 0.5 + i * 0.07, dur: 0.34, type: 'square', gain: 0.05 });
+      });
+      noise(ctx, 0, 1.2, 0.1, 'highpass', 4600);
+
+    } else if (name === 'coin') {
+      voice(ctx, { freq: 1100 + Math.random() * 700, dur: 0.06, type: 'sine', gain: 0.05 });
+      noise(ctx, 0, 0.03, 0.06, 'bandpass', 5200, 7);
+
+    } else if (name === 'lock') {
+      voice(ctx, { freq: 300, slideTo: 150, dur: 0.17, type: 'square', gain: 0.09 });
+      noise(ctx, 0, 0.04, 0.24, 'bandpass', 2800, 6);
+
+    } else if (name === 'shatter') {
+      // Porcelain giving way: a hard crack, then falling glass.
+      noise(ctx, 0, 0.09, 0.5, 'highpass', 2400);
+      voice(ctx, { freq: 180, slideTo: 40, dur: 0.5, type: 'triangle', gain: 0.24, attack: 0.003 });
+      for (let i = 0; i < 16; i++) {
+        noise(ctx, 0.05 + Math.random() * 0.7, 0.05, 0.1, 'bandpass',
+              3000 + Math.random() * 5000, 9);
+      }
+
+    } else if (name === 'jackpot') {
+      [392.00, 523.25, 659.25, 783.99].forEach(function (f, i) {
+        brass(ctx, f, i * 0.13, 1.2 - i * 0.08, 0.085);
+      });
+      voice(ctx, { freq: 55, dur: 1.9, type: 'sine', gain: 0.18 });
+      for (let i = 0; i < 10; i++) {
+        voice(ctx, { freq: 523.25 * Math.pow(2, (i % 5) / 5), at: 0.6 + i * 0.08,
+                     dur: 0.3, type: 'square', gain: 0.055 });
+      }
+      noise(ctx, 0.55, 1.8, 0.14, 'highpass', 4200);
+    }
+  }
+
+  /* Spoken callouts through the browser's own speech synthesis — a real
+     voice with no audio files. Swap callout() for recorded VO later and every
+     call site keeps working. */
+  function callout(text) {
+    if (!FEEL.voice || !FEEL.sound || !window.speechSynthesis) return;
+    try {
+      speechSynthesis.cancel();               // never let lines queue up
+      const u = new SpeechSynthesisUtterance(text);
+      u.rate = 1.08;
+      u.pitch = 1.25;
+      u.volume = 0.95;
+      speechSynthesis.speak(u);
+    } catch (e) { /* unsupported */ }
+  }
+
+  function buzz(pattern) {
+    if (!FEEL.haptics || reducedMotion() || !navigator.vibrate) return;
+    navigator.vibrate(pattern);
+  }
+
+  /** Whole-screen flash for the moments that should stop you dead. */
+  function flash(color, ms) {
+    if (reducedMotion()) return;
+    const el = document.createElement('div');
+    el.className = 'screen-flash';
+    el.style.background = color;
+    el.style.animationDuration = ms + 'ms';
+    el.addEventListener('animationend', function () { el.remove(); }, { once: true });
+    $('cabinet').appendChild(el);
+  }
+
+  /* ---------- Round instrumentation: the measured beats of the last spin -- */
+  const beats = [];
+  function beat(label) { beats.push({ label: label, at: performance.now() }); }
+
+  const $ = function (id) { return document.getElementById(id); };
+  /* Balance math stays in the internal unit; the player only ever sees whole
+     credits, at 100 credits to one unit. Nothing on screen is money. */
+  const CREDITS_PER_UNIT = 100;
+  const money = function (n) {
+    return Math.round(n * CREDITS_PER_UNIT).toLocaleString('en-US');
+  };
+  /** Compact form for tight spots like a cash orb: 1.2K, 945K. */
+  const moneyShort = function (n) {
+    const c = Math.round(n * CREDITS_PER_UNIT);
+    if (c >= 100000) return Math.round(c / 1000) + 'K';
+    if (c >= 10000) return (c / 1000).toFixed(1).replace(/\.0$/, '') + 'K';
+    return c.toLocaleString('en-US');
+  };
+  const totalBet = function () { return S.denom * S.lines * S.betLevel; };
+  const lineBet = function () { return S.denom * S.betLevel; };
+
+  function reducedMotion() {
+    return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  }
+  function wait(ms) {
+    return new Promise(function (r) { setTimeout(r, reducedMotion() ? Math.min(ms, 60) : ms); });
+  }
+
+  /* =====================================================================
+     BUILD THE CABINET
+     ===================================================================== */
+
+  const TIERS = ['grand', 'major', 'minor', 'mini'];
+  $('jackpots').innerHTML = TIERS.map(function (t) {
+    return '<div class="jp" data-tier="' + t + '" id="jp-' + t + '">' +
+           '<div class="jp-name">' + t + '</div>' +
+           '<div class="jp-value" id="jpv-' + t + '">0</div></div>';
+  }).join('');
+
+  const reelEls = [], stripEls = [];
+  const PAD = 12;                       // filler cells above the landing block
+
+  for (let r = 0; r < 5; r++) {
+    const reel = document.createElement('div');
+    reel.className = 'reel';
+    const strip = document.createElement('div');
+    strip.className = 'strip';
+    reel.appendChild(strip);
+    $('reels').appendChild(reel);
+    reelEls.push(reel);
+    stripEls.push(strip);
+  }
+
+  function symbolHtml(id, cashValue) {
+    const def = SYMBOLS[id];
+    let inner = '<span class="art">' + def.art + '</span>';
+    if (id === 'CASH' && cashValue != null) {
+      inner += '<span class="cash-value">' + moneyShort(cashValue) + '</span>';
+    } else if (def.kind === 'high' || def.kind === 'scatter') {
+      inner += '<span class="sym-label">' + (def.label || id) + '</span>';
+    }
+    return '<div class="sym" data-kind="' + def.kind + '" data-id="' + id + '"' +
+           (def.suit ? ' data-suit="' + def.suit + '"' : '') + '>' + inner + '</div>';
+  }
+
+  /** Repaint one reel: PAD random cells, then the three that will be showing. */
+  function paintReel(r, finalThree, cashValues) {
+    let html = '';
+    for (let i = 0; i < PAD; i++) {
+      html += symbolHtml(STRIPS[r][Math.floor(Math.random() * STRIPS[r].length)]);
+    }
+    for (let row = 0; row < 3; row++) {
+      html += symbolHtml(finalThree[row], cashValues ? cashValues[row] : null);
+    }
+    stripEls[r].innerHTML = html;
+    stripEls[r].style.transform = 'translateY(0)';
+  }
+
+  function cellHeight() {
+    return parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--cell'));
+  }
+
+  function symAt(r, row) {
+    return stripEls[r].children[PAD + row];
+  }
+
+  /* =====================================================================
+     SPIN — draw the stop, then present it
+     ===================================================================== */
+
+  function drawStop(reelIndex) {
+    const strip = STRIPS[reelIndex];
+    const col = [];
+    const start = Math.floor(Math.random() * strip.length);
+    for (let row = 0; row < 3; row++) col.push(strip[(start + row) % strip.length]);
+    return col;
+  }
+
+  /** Fisher-Yates. `sort(() => Math.random() - 0.5)` is not a fair shuffle. */
+  function shuffled(arr) {
+    const a = arr.slice();
+    for (let i = a.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      const t = a[i]; a[i] = a[j]; a[j] = t;
+    }
+    return a;
+  }
+
+  function plainSymbol(reelIndex) {
+    const strip = STRIPS[reelIndex];
+    let s;
+    do { s = strip[Math.floor(Math.random() * strip.length)]; }
+    while (s === 'SCATTER' || s === 'CASH');
+    return s;
+  }
+
+  /**
+   * A bought feature buys the ENTRY trigger, not the best one. Forcing a
+   * scatter onto every reel handed the player 5 scatters — the 20-spin, 5×
+   * top tier — for the price of the 3-scatter entry.
+   */
+  function drawGrid(opts) {
+    opts = opts || {};
+    const g = [];
+    for (let r = 0; r < 5; r++) g.push(drawStop(r));
+
+    if (opts.forceScatter || opts.forceCash) {
+      for (let r = 0; r < 5; r++) {
+        for (let row = 0; row < 3; row++) {
+          if (g[r][row] === 'SCATTER' || g[r][row] === 'CASH') g[r][row] = plainSymbol(r);
+        }
+      }
+    }
+    if (opts.forceScatter) {
+      shuffled([0, 1, 2, 3, 4]).slice(0, 3).forEach(function (r) {
+        g[r][Math.floor(Math.random() * 3)] = 'SCATTER';
+      });
+    }
+    if (opts.forceCash) {
+      const cells = [];
+      for (let r = 0; r < 5; r++) for (let row = 0; row < 3; row++) cells.push([r, row]);
+      shuffled(cells).slice(0, 6).forEach(function (c) { g[c[0]][c[1]] = 'CASH'; });
+    }
+    return g;
+  }
+
+  function cashValueFor() {
+    const v = CASH_VALUES[Math.floor(Math.random() * CASH_VALUES.length)];
+    return +(v * totalBet()).toFixed(2);
+  }
+
+  /* =====================================================================
+     EVALUATION — paylines, scatters, cash
+     ===================================================================== */
+
+  function evaluate(grid) {
+    const wins = [];
+    for (let l = 0; l < PAYLINES.length && l < S.lines; l++) {
+      const rows = PAYLINES[l];
+      const first = grid[0][rows[0]];
+      if (first === 'SCATTER' || first === 'CASH') continue;
+
+      // A leading wild adopts the next paying symbol — but the scan must stop
+      // at the first SCATTER/CASH, or it borrows an identity from past the
+      // point the run already broke. Then pay the BEST reading: a wild line
+      // can be worth more as wilds than as the symbol it stands in for.
+      let target = first;
+      if (target === 'WILD') {
+        for (let r = 1; r < 5; r++) {
+          const s = grid[r][rows[r]];
+          if (s === 'SCATTER' || s === 'CASH') break;
+          if (s !== 'WILD') { target = s; break; }
+        }
+      }
+
+      let count = 0, wilds = 0;
+      for (let r = 0; r < 5; r++) {
+        const s = grid[r][rows[r]];
+        if (s === 'WILD') { count++; wilds++; }
+        else if (s === target && target !== 'WILD') count++;
+        else break;
+      }
+
+      const asTarget = (target !== 'WILD' && count >= 3) ? SYMBOLS[target].pay[count - 1] : 0;
+      const asWild = wilds >= 3 ? SYMBOLS.WILD.pay[wilds - 1] : 0;
+      const units = Math.max(asTarget, asWild);
+      if (units > 0) {
+        const payAs = asWild > asTarget ? 'WILD' : target;
+        const len = asWild > asTarget ? wilds : count;
+        wins.push({ line: l, rows: rows.slice(0, len), symbol: payAs, count: len, pay: units * lineBet() });
+      }
+    }
+
+    let scatters = 0, cash = 0;
+    const cashCells = [];
+    for (let r = 0; r < 5; r++) {
+      for (let row = 0; row < 3; row++) {
+        if (grid[r][row] === 'SCATTER') scatters++;
+        if (grid[r][row] === 'CASH') { cash++; cashCells.push([r, row]); }
+      }
+    }
+
+    const total = wins.reduce(function (a, w) { return a + w.pay; }, 0);
+    return { wins: wins, total: total, scatters: scatters, cash: cash, cashCells: cashCells };
+  }
+
+  /* =====================================================================
+     PRESENTATION
+     ===================================================================== */
+
+  function drawPaylines(wins) {
+    const svg = $('paylineSvg');
+    svg.innerHTML = wins.map(function (w) {
+      const pts = w.rows.map(function (row, r) {
+        const x = (r + 0.5) * (100 / 5);
+        const y = (row + 0.5) * (100 / 3);
+        return x.toFixed(2) + ',' + y.toFixed(2);
+      }).join(' ');
+      return '<polyline class="payline-path" points="' + pts + '" />';
+    }).join('');
+    return svg.querySelectorAll('.payline-path');
+  }
+
+  const PARADE_FROM_X = 2;      // wins below this many × bet get one flash, not a parade
+
+  async function presentWins(result) {
+    const paths = drawPaylines(result.wins);
+    $('mWin').textContent = money(result.total);
+
+    // Small win: light every winning line together for a single beat.
+    if (result.total < totalBet() * PARADE_FROM_X) {
+      paths.forEach(function (path) { path.classList.add('is-lit'); });
+      result.wins.forEach(function (w) {
+        w.rows.forEach(function (row, r) { symAt(r, row).classList.add('is-win'); });
+      });
+      cue('winTick', 0);
+      await wait(Math.max(180, Math.round(FEEL.winLineMs * 0.4)));
+      paths.forEach(function (path) { path.classList.remove('is-lit'); });
+      clearWinHighlights();
+      return;
+    }
+
+    for (let i = 0; i < result.wins.length; i++) {
+      const w = result.wins[i];
+      paths.forEach(function (p) { p.classList.remove('is-lit'); });
+      clearWinHighlights();
+      paths[i].classList.add('is-lit');
+      w.rows.forEach(function (row, r) { symAt(r, row).classList.add('is-win'); });
+      $('mWin').textContent = money(result.total);
+      cue('winTick', i);
+      await wait(Math.max(220, FEEL.winLineMs - result.wins.length * 70));
+    }
+    paths.forEach(function (p) { p.classList.remove('is-lit'); });
+    clearWinHighlights();
+    cue('cymbal');
+  }
+
+  function clearWinHighlights() {
+    document.querySelectorAll('.sym.is-win').forEach(function (n) { n.classList.remove('is-win'); });
+  }
+
+  function coinShower(count) {
+    if (reducedMotion()) return;
+    const box = $('cabinet').getBoundingClientRect();
+    for (let i = 0; i < count; i++) {
+      const c = document.createElement('span');
+      c.className = 'coin';
+      c.style.left = (Math.random() * box.width) + 'px';
+      c.style.top = '-20px';
+      c.style.setProperty('--drop', (box.height + 60) + 'px');
+      c.style.setProperty('--spin', Math.round(Math.random() * 720 - 360) + 'deg');
+      c.style.setProperty('--life', (1100 + Math.random() * 1400) + 'ms');
+      c.style.animationDelay = (Math.random() * 700) + 'ms';
+      c.addEventListener('animationend', function () { c.remove(); }, { once: true });
+      $('cabinet').appendChild(c);
+    }
+  }
+
+  function rollTally(el, to, ms) {
+    return new Promise(function (resolve) {
+      if (reducedMotion()) { el.textContent = money(to); resolve(); return; }
+      const start = performance.now();
+      (function step(now) {
+        const p = Math.min((now - start) / ms, 1);
+        el.textContent = money(to * (1 - Math.pow(1 - p, 3)));
+        if (p < 1) requestAnimationFrame(step); else resolve();
+      })(start);
+    });
+  }
+
+  /* =====================================================================
+     THE ROUND
+     ===================================================================== */
+
+  let spinning = false;
+
+  async function doSpin(opts) {
+    opts = opts || {};
+    if (spinning) return;
+
+    // SETTLE and FREE_SPINS both allow SPIN; IDLE is the normal door.
+    if (!can('SPIN')) return;
+
+    const bet = totalBet();
+    if (!S.inFreeSpins && !opts.free && !opts.prepaid) {
+      if (S.balance < bet) {
+        handleDryOut();
+        return;
+      }
+      S.balance -= bet;
+      S.spinsSinceAd++;
+      TIERS.forEach(function (t) { S.jackpots[t] += bet * JACKPOT_RATE[t]; });
+      vaultBank(bet);
+    }
+
+    spinning = true;
+    beats.length = 0;
+    beat('tap');
+    dispatch('SPIN');                       // -> SPIN_START
+    S.win = 0;
+    paintMeters();
+    clearWinHighlights();
+    $('paylineSvg').innerHTML = '';
+    $('spinBtn').disabled = true;
+    $('spinHint').textContent = S.inFreeSpins ? 'FREE SPIN' : 'GOOD LUCK';
+
+    const forced = S.boughtFeature;
+    S.boughtFeature = null;
+    const grid = drawGrid({
+      forceScatter: forced === 'free',
+      forceCash: forced === 'hold',
+    });
+    S.grid = grid;
+
+    for (let r = 0; r < 5; r++) {
+      paintReel(r, grid[r], grid[r].map(function (s) { return s === 'CASH' ? cashValueFor() : null; }));
+      reelEls[r].classList.add('is-spinning');
+    }
+    dispatch('ARMED');                      // -> SPINNING
+    cue('spinStart');
+    motorStart();
+    buzz([12]);
+
+    await wait(FEEL.spinMs);
+    beat('spin-up');
+    dispatch('STOP');                       // -> REELS_LANDING
+
+    // Reels land left to right. If two scatters are already showing, the next
+    // reel gets an anticipation spin — the single cheapest trick in slots.
+    let scattersSoFar = 0;
+    let announcedAnticipation = false;
+    const h = cellHeight();
+    for (let r = 0; r < 5; r++) {
+      const anticipate = scattersSoFar >= 2 && r >= 2;
+      if (anticipate) {
+        reelEls[r].classList.add('is-anticipating');
+        $('reels').classList.add('is-anticipating');
+        cue('anticipate', FEEL.anticipateMs);
+        buzz([25, 60, 25, 60, 40]);
+        if (!announcedAnticipation) {
+          announcedAnticipation = true;
+          $('spinHint').textContent = 'ONE MORE FOR THE BONUS';
+          callout('One more!');
+        }
+        await wait(FEEL.anticipateMs);
+        $('reels').classList.remove('is-anticipating');
+      }
+      reelEls[r].classList.remove('is-spinning', 'is-anticipating');
+      reelEls[r].classList.add('is-landing');
+      stripEls[r].style.transform = 'translateY(' + (-PAD * h) + 'px)';
+      cue('reelStop', r);
+      buzz([7]);
+      scattersSoFar += grid[r].filter(function (s) { return s === 'SCATTER'; }).length;
+      await wait(anticipate ? Math.round(FEEL.staggerMs * 1.6) : FEEL.staggerMs);
+    }
+    beat('reels');
+    await wait(FEEL.settleMs);
+    reelEls.forEach(function (el) { el.classList.remove('is-landing'); });
+    motorStop();
+    beat('settle');
+    dispatch('LANDED');                     // -> EVALUATE
+
+    const result = evaluate(grid);
+    S.lastScatters = result.scatters;      // read by rescueWorthy() on a dry-out
+    const win = result.total * (S.inFreeSpins ? S.freeMult : 1) * winMult();
+
+    // Cash meter. Banks every cash symbol seen; a full meter guarantees the
+    // next spin enters Hold & Win, so a dry streak still resolves.
+    if (result.cash > 0 && result.cash < 6) {
+      S.cashCollected += result.cash;
+      if (S.cashCollected >= CASH_METER_MAX) {
+        S.cashCollected = 0;
+        S.boughtFeature = 'hold';
+        $('cashMeter').classList.add('is-full');
+        setTimeout(function () { $('cashMeter').classList.remove('is-full'); }, 2200);
+        say('Cash meter full — Hold and Win on the next spin.');
+      }
+      paintCashMeter();
+    }
+
+    // Retrigger. The feature overlay promises this, so it has to exist.
+    if (S.inFreeSpins && result.scatters >= 3) {
+      S.freeSpins += RETRIGGER_SPINS;
+      say('Retrigger — ' + RETRIGGER_SPINS + ' more free spins.');
+      $('spinHint').textContent = '+' + RETRIGGER_SPINS + ' FREE SPINS';
+    }
+
+    // Route: Hold & Win beats Free Spins beats a line pay.
+    if (result.cash >= 6) {
+      S.pendingWin = win;
+      dispatch('HOLD');
+      await runHoldAndWin(result);
+    } else if (result.scatters >= 3 && !S.inFreeSpins) {
+      S.pendingWin = win;
+      // Show the line win before the feature modal takes the screen, or the
+      // balance moves with nothing on the meter to explain it.
+      if (win > 0) { S.win = win; await presentWins(result); }
+      dispatch('FREE');
+      await runFeatureIntro(result.scatters);
+    } else if (win > 0) {
+      dispatch('PAY');
+      S.win = win;
+      await presentWins(result);
+      beat('pay');
+      S.balance += win;
+      paintMeters();
+      say('Win ' + money(win) + '.');
+      if (win >= bet * BIG_WIN_X) {
+        dispatch('BIG');
+        await runBigWin(win, bet);
+      } else {
+        dispatch('DONE');                   // -> SETTLE
+      }
+    } else {
+      dispatch('NONE');                     // -> SETTLE
+      $('spinHint').textContent = 'NO WIN';
+    }
+
+    beat('idle');
+    drawRuler();
+    spinning = false;
+    await finishRound();
+  }
+
+  async function finishRound() {
+    if (S.inFreeSpins) {
+      if (S.freeSpinPending) S.freeSpinPending = false; else S.freeSpins--;
+      paintMeters();
+      if (S.freeSpins > 0) {
+        if (stateName === 'SETTLE') { stateName = 'FREE_SPINS'; paintMachine(); }
+        await wait(600);
+        return doSpin({ free: true });
+      }
+      S.inFreeSpins = false;
+      if (stateName === 'SETTLE') { stateName = 'FREE_SPINS'; paintMachine(); }
+      dispatch('DONE');                     // FREE_SPINS -> SETTLE
+      $('spinHint').textContent = 'FREE SPINS COMPLETE';
+    }
+
+    if (stateName === 'SETTLE') dispatch('DONE');   // -> IDLE
+    $('spinBtn').disabled = false;
+    paintMeters();
+
+    await maybeInterstitial();
+
+    if (S.autoRemaining > 0) {
+      S.autoRemaining--;
+      paintAuto();
+      await wait(420);
+      // Re-check AFTER the gap: the player may have hit stop during it.
+      if (S.autoRemaining > 0 && S.balance >= totalBet()) return doSpin();
+      stopAuto();
+    }
+  }
+
+  /* ---------- Hold & Win --------------------------------------------------- */
+
+  async function runHoldAndWin(result) {
+    S.locked = [[], [], [], [], []];
+    S.holdTotal = 0;
+    S.respins = 3;
+
+    result.cashCells.forEach(function (c) {
+      const el = symAt(c[0], c[1]);
+      const v = parseFloat(el.querySelector('.cash-value').textContent.replace('$', ''));
+      S.locked[c[0]][c[1]] = v;
+      S.holdTotal += v;
+      el.classList.add('is-locked');
+    });
+
+    $('hwStrip').hidden = false;
+    $('cashMeter').hidden = true;      // the strip takes over this slot
+    callout('Hold and win!');
+    flash('rgba(255,176,32,0.65)', 460);
+    paintHold();
+    say('Hold and Win triggered with ' + result.cash + ' cash symbols.');
+    dispatch('DONE');                       // HOLD_INTRO -> HOLD_RESPIN
+    await wait(900);
+
+    while (S.respins > 0) {
+      const hit = await holdRespin();
+      S.respins = hit ? 3 : S.respins - 1;
+      paintHold();
+      if (S.respins > 0) dispatch('AGAIN');
+      await wait(400);
+    }
+
+    dispatch('DONE');                       // HOLD_RESPIN -> HOLD_END
+
+    // A full grid takes the Grand.
+    let filled = 0;
+    for (let r = 0; r < 5; r++) for (let row = 0; row < 3; row++) if (S.locked[r][row] != null) filled++;
+    let jackpotName = null;
+    if (filled >= 15) {
+      jackpotName = 'grand';
+      S.holdTotal += S.jackpots.grand;
+      S.jackpots.grand = JACKPOT_SEED.grand;
+      cue('jackpot');
+      callout('Grand jackpot!');
+      flash('rgba(244,64,43,0.9)', 900);
+      buzz([90, 50, 90, 50, 140]);
+      $('jp-grand').classList.add('is-hit');
+      setTimeout(function () { $('jp-grand').classList.remove('is-hit'); }, 2800);
+    }
+
+    const total = S.holdTotal + S.pendingWin;
+    S.balance += total;
+    S.win = total;
+    S.pendingWin = 0;
+    paintMeters();
+
+    $('ovHoldTitle').textContent = jackpotName ? 'Grand Jackpot' : 'Cash Collected';
+    $('ovHoldBody').textContent = filled + ' of 15 positions filled' +
+      (jackpotName ? ' — the full grid takes the Grand.' : '.');
+    $('ovHoldEnd').hidden = false;
+    coinShower(filled >= 15 ? 90 : 45);
+    await rollTally($('ovHoldTally'), total, 1400);
+    say('Hold and Win paid ' + money(total) + '.');
+
+    await waitForClick('ovHoldBtn');
+    $('ovHoldEnd').hidden = true;
+    await offerDouble(total, 'bonus');
+    $('hwStrip').hidden = true;
+    $('cashMeter').hidden = false;
+    document.querySelectorAll('.sym.is-locked').forEach(function (n) { n.classList.remove('is-locked'); });
+    dispatch('DONE');                       // HOLD_END -> SETTLE
+  }
+
+  /** One respin: only unlocked positions move. Returns true if a coin landed. */
+  async function holdRespin() {
+    let hit = false;
+    const h = cellHeight();
+
+    for (let r = 0; r < 5; r++) {
+      const full = S.locked[r].filter(function (v) { return v != null; }).length === 3;
+      if (!full) reelEls[r].classList.add('is-spinning');
+    }
+    await wait(500);
+
+    for (let r = 0; r < 5; r++) {
+      const three = [];
+      const values = [];
+      for (let row = 0; row < 3; row++) {
+        if (S.locked[r][row] != null) {
+          three.push('CASH');
+          values.push(S.locked[r][row]);
+        } else {
+          // Per open cell, per respin. Respins reset to 3 on ANY hit, so this
+          // number decides how often the grid fills and takes the Grand.
+          // Measured over 20k features: 0.11 -> 7.21% fill, 0.06 -> 0.40%,
+          // 0.04 -> 0.04%, 0.03 -> 0.01%. Placeholder pending a real RTP sim.
+          const landsCash = Math.random() < HOLD_HIT_RATE;
+          if (landsCash) {
+            const v = cashValueFor();
+            three.push('CASH');
+            values.push(v);
+            S.locked[r][row] = v;
+            S.holdTotal += v;
+            hit = true;
+          } else {
+            three.push(STRIPS[r][Math.floor(Math.random() * STRIPS[r].length)]);
+            values.push(null);
+          }
+        }
+      }
+      paintReel(r, three, values);
+      reelEls[r].classList.remove('is-spinning');
+      reelEls[r].classList.add('is-landing');
+      stripEls[r].style.transform = 'translateY(' + (-PAD * h) + 'px)';
+      for (let row = 0; row < 3; row++) {
+        if (S.locked[r][row] != null) symAt(r, row).classList.add('is-locked');
+      }
+      await wait(130);
+    }
+    await wait(260);
+    reelEls.forEach(function (el) { el.classList.remove('is-landing'); });
+    if (hit) { coinShower(16); cue('lock'); buzz([28]); }
+    return hit;
+  }
+
+  function paintHold() {
+    $('hwTotal').textContent = money(S.holdTotal);
+    $('hwPips').innerHTML = [0, 1, 2].map(function (i) {
+      return '<span class="respin-pip' + (i < S.respins ? ' is-lit' : '') + '"></span>';
+    }).join('');
+    $('hwLabel').textContent = 'HOLD & WIN — ' + S.respins + ' RESPIN' + (S.respins === 1 ? '' : 'S');
+  }
+
+  /* ---------- Free spins --------------------------------------------------- */
+
+  async function runFeatureIntro(scatters) {
+    const spins = scatters >= 5 ? 20 : scatters === 4 ? 15 : 10;
+    const mult = scatters >= 5 ? 5 : scatters === 4 ? 3 : 2;
+    S.freeSpins = spins;
+    S.freeMult = mult;
+    S.freeSpinPending = true;      // the triggering round must not consume one
+
+    $('ovFeatureKicker').textContent = scatters + ' SCATTERS';
+    $('ovFeatureTitle').textContent = 'Free Spins';
+    $('ovFeatureCount').textContent = spins + ' SPINS';
+    $('ovFeatureBody').textContent = 'All wins pay at a ' + mult + '× multiplier. Retriggers add spins.';
+    $('ovFeature').hidden = false;
+    callout(spins + ' free spins!');
+    flash('rgba(255,77,109,0.6)', 460);
+    coinShower(28);
+    say(scatters + ' scatters. ' + spins + ' free spins at ' + mult + ' times.');
+
+    await waitForClick('ovFeatureBtn');
+    $('ovFeature').hidden = true;
+    S.inFreeSpins = true;
+    dispatch('DONE');                       // FEATURE_INTRO -> FREE_SPINS
+    if (S.pendingWin > 0) { S.balance += S.pendingWin; S.pendingWin = 0; paintMeters(); }
+  }
+
+  /* ---------- Big win ------------------------------------------------------ */
+
+  async function runBigWin(win, bet) {
+    const mega = win >= bet * MEGA_WIN_X;
+    $('ovBigTitle').textContent = mega ? 'Mega Win' : 'Big Win';
+    $('ovBigTitle').classList.toggle('mega', mega);
+    $('ovBigBody').textContent = (win / bet).toFixed(1) + '× your total bet.';
+    $('ovBigTally').textContent = money(0);
+    $('ovBigWin').hidden = false;
+    cue('bigWin');
+    callout(mega ? 'Mega win!' : 'Big win!');
+    flash(mega ? 'rgba(242,208,107,0.85)' : 'rgba(255,211,77,0.6)', mega ? 620 : 380);
+    buzz([70, 40, 70]);
+    coinShower(mega ? 110 : 55);
+    say((mega ? 'Mega win! ' : 'Big win! ') + money(win));
+    await rollTally($('ovBigTally'), win, mega ? Math.round(FEEL.tallyMs * 1.6) : FEEL.tallyMs);
+    await waitForClick('ovBigBtn');
+    $('ovBigWin').hidden = true;
+    await offerDouble(win, 'win');
+    dispatch('DONE');                       // BIG_WIN -> SETTLE
+  }
+
+  function waitForClick(id) {
+    return new Promise(function (resolve) {
+      const el = $(id);
+      const handler = function () { el.removeEventListener('click', handler); resolve(); };
+      el.addEventListener('click', handler);
+    });
+  }
+
+  /* =====================================================================
+     HUD
+     ===================================================================== */
+
+  /**
+   * True only when the cabinet is genuinely idle. `stateName === 'IDLE'` alone
+   * is also true during the autoplay gap and for the instant between a round
+   * settling and the next spin arming, which is how a bought feature could
+   * elbow in front of a queued autoplay spin.
+   */
+  function idleForInput() {
+    return stateName === 'IDLE' && !spinning && S.autoRemaining === 0;
+  }
+
+  function paintMeters() {
+    lsSet(LS_BALANCE, String(S.balance));
+    $('mBalance').textContent = money(S.balance);
+    $('mBet').textContent = money(totalBet());
+    $('mWin').textContent = money(S.win);
+    $('betLevel').textContent = '×' + S.betLevel + ' · ' + S.lines + 'L';
+    $('buyFreePrice').textContent = money(totalBet() * BUY_FREE_X);
+    $('buyHoldPrice').textContent = money(totalBet() * BUY_HOLD_X);
+    const affordFree = S.balance >= totalBet() * BUY_FREE_X;
+    const affordHold = S.balance >= totalBet() * BUY_HOLD_X;
+    $('buyFree').disabled = !affordFree || !idleForInput();
+    $('buyHold').disabled = !affordHold || !idleForInput();
+    $('betDown').disabled = S.betLevel <= 1;
+    $('betUp').disabled = S.betLevel >= S.maxBetLevel;
+    if (S.inFreeSpins) $('spinHint').textContent = S.freeSpins + ' FREE SPINS LEFT · ' + S.freeMult + '×';
+  }
+
+  function paintCashMeter() {
+    const pct = Math.min(100, (S.cashCollected / CASH_METER_MAX) * 100);
+    $('cmFill').style.width = pct + '%';
+    $('cmCount').textContent = S.cashCollected + '/' + CASH_METER_MAX;
+  }
+
+  function paintJackpots() {
+    TIERS.forEach(function (t) { $('jpv-' + t).textContent = money(S.jackpots[t]); });
+  }
+
+  function paintAuto() {
+    document.querySelectorAll('.ctl.auto').forEach(function (b) {
+      b.classList.toggle('is-on', S.autoRemaining > 0 && Number(b.dataset.n) === S.autoTotal);
+      b.textContent = (S.autoRemaining > 0 && Number(b.dataset.n) === S.autoTotal)
+        ? S.autoRemaining : b.dataset.n;
+    });
+  }
+
+  function stopAuto() {
+    S.autoRemaining = 0;
+    S.autoTotal = 0;
+    paintAuto();
+  }
+
+  function say(t) { $('live').textContent = t; }
+
+  /* =====================================================================
+     PIGGY VAULT
+     ===================================================================== */
+
+  function vaultFull() { return S.vault >= VAULT.capacity; }
+
+  function paintVault() {
+    const pct = Math.min(100, (S.vault / VAULT.capacity) * 100);
+    $('vaultFill').style.width = pct + '%';
+    $('vaultAmount').textContent = money(S.vault);
+    // The pig visibly grows as it fills — 1.0 to 1.35.
+    $('vaultBody').style.setProperty('--vault-grow', (1 + (pct / 100) * 0.35).toFixed(3));
+    $('vault').classList.toggle('is-full', vaultFull());
+    lsSet(LS_VAULT, String(S.vault));
+  }
+
+  function vaultBank(bet) {
+    if (vaultFull()) return;
+    S.vault = Math.min(VAULT.capacity, S.vault + bet * VAULT.rate);
+    paintVault();
+    const el = $('vault');
+    el.classList.remove('is-bumped');
+    void el.offsetWidth;
+    el.classList.add('is-bumped');
+    if (vaultFull()) {
+      callout('Vault is full!');
+      say('The vault is full. Crack it for ' + VAULT.price + '.');
+    }
+  }
+
+  function bolts(host, n) {
+    if (reducedMotion()) return;
+    for (let i = 0; i < n; i++) {
+      const b = document.createElement('span');
+      b.className = 'crack-bolt';
+      b.style.left = (34 + Math.random() * 32) + '%';
+      b.style.top = (26 + Math.random() * 20) + '%';
+      b.style.height = (60 + Math.random() * 90) + 'px';
+      b.style.setProperty('--bolt-rot', Math.round(Math.random() * 120 - 60) + 'deg');
+      b.style.animationDelay = (i * 45) + 'ms';
+      b.addEventListener('animationend', function () { b.remove(); }, { once: true });
+      host.appendChild(b);
+    }
+  }
+
+  /**
+   * The crack. Three beats: tension freeze, shatter, then the camera falls
+   * into the bonus arena. The payout is banked credits the player already
+   * watched accumulate, which is the whole point of the mechanic.
+   */
+  async function crackVault() {
+    if (!vaultFull() || spinning) return;
+    const payout = S.vault;
+
+    closeStore();
+    spinning = true;
+
+    // 1. Tension freeze.
+    $('reels').classList.add('is-frozen');
+    cue('anticipate', 900);
+    buzz([20, 50, 20, 50, 30]);
+    await wait(420);
+
+    // 2. The shatter.
+    const overlay = $('crackOverlay');
+    $('crackTitle').textContent = 'Cracking the Vault';
+    $('crackAmount').textContent = '';
+    $('crackPig').classList.remove('is-shattering');
+    overlay.hidden = false;
+    await wait(760);
+
+    bolts(overlay, 7);
+    await wait(280);
+    $('crackPig').classList.add('is-shattering');
+    cue('shatter');
+    flash('rgba(255,232,168,0.95)', 520);
+    buzz([90, 40, 120]);
+    coinShower(120);
+    callout('Vault cracked!');
+    await wait(420);
+
+    // 3. Pay out what was banked.
+    $('crackTitle').textContent = 'Vault Cracked';
+    S.balance += payout;
+    S.vault = 0;
+    paintVault();
+    paintMeters();
+    await rollTally($('crackAmount'), payout, 1400);
+    cue('cymbal');
+    say('Vault cracked for ' + money(payout) + ' credits.');
+    await wait(900);
+
+    overlay.hidden = true;
+    $('crackPig').classList.remove('is-shattering');
+    $('reels').classList.remove('is-frozen');
+    spinning = false;
+
+    // 4. Fall into the bonus arena.
+    S.boughtFeature = 'hold';
+    $('spinHint').textContent = 'VAULT BONUS — SPIN TO ENTER';
+    paintMeters();
+  }
+
+  $('vault').addEventListener('click', function () {
+    openStore();
+  });
+
+  /* =====================================================================
+     MONETISATION FUNNEL
+
+     Every credit that enters the balance goes through one event. That is the
+     whole point: a native wrapper swaps Play Billing / RevenueCat in at the
+     emit sites and nothing downstream changes, and there is exactly one
+     place to audit when the numbers look wrong.
+     ===================================================================== */
+
+  events.on('CREDITS_PURCHASED', function (e) {
+    S.balance += e.amount;
+    lsSet(LS_BALANCE, String(S.balance));
+    paintMeters();
+    S.reupOffered = false;               // the dry spell is over
+    // `quiet` is the boot-time restore, which has no gesture behind it —
+    // sound and vibration there are both rude and blocked by the browser.
+    if (e.quiet) return;
+    cue('coin');
+    buzz([30]);
+    say((e.source || 'Credits') + ': ' + money(e.amount) + ' credits added.');
+    $('spinHint').textContent = '+' + money(e.amount) + ' CREDITS';
+  });
+
+  /** All grants — free, earned or bought — go through the bus. */
+  function grant(units, source, quiet) {
+    events.emit('CREDITS_PURCHASED', {
+      amount: units,
+      credits: Math.round(units * CREDITS_PER_UNIT),
+      source: source || 'Credits',
+      quiet: !!quiet,
+    });
+  }
+
+  function isVip() { return S.userTier === 'VIP'; }
+  function winMult() { return Date.now() < S.boostUntil ? 2 : 1; }
+  function dailyAmount() { return ECON2.dailyGrant * (isVip() ? 2 : 1); }
+  function boostLeftMs() { return Math.max(0, S.boostUntil - Date.now()); }
+
+  function setTier(tier) {
+    S.userTier = tier;
+    lsSet(LS_TIER, tier);
+    document.body.classList.toggle('is-vip', tier === 'VIP');
+    $('vipBadge').hidden = tier !== 'VIP';
+    if (tier === 'VIP') lsSet(LS_VIP, '1');
+  }
+
+  function applyPerks(b) {
+    if (b.triggers) {
+      S.triggers += b.triggers;
+      lsSet(LS_TRIGGERS, String(S.triggers));
+    }
+    if (b.boostMs) {
+      S.boostUntil = Math.max(S.boostUntil, Date.now()) + b.boostMs;
+      lsSet(LS_BOOST, String(S.boostUntil));
+    }
+    if (b.vip) setTier('VIP');
+    if (b.once) lsSet(LS_STARTER, '1');
+  }
+
+  /**
+   * Simulated purchase. A real build hands off to the store SDK here and
+   * only credits the player from a server-verified receipt — the emit stays
+   * where it is, the grant moves behind the receipt.
+   */
+  function purchase(b, label) {
+    events.emit('PURCHASE_COMPLETE', {
+      tier: b.id, price: b.price, credits: b.credits,
+    });
+    applyPerks(b);
+    grant(b.credits / CREDITS_PER_UNIT, label || 'Purchase');
+    paintStore();
+  }
+
+  /* =====================================================================
+     AdBreakModal — rewarded video and interstitials
+
+     The inventory is the operator's own catalogue, which is why the rotator
+     takes plain sources instead of an ad-network SDK. When a source will not
+     play — no network, blocked host, unsupported codec, a strict CSP on a
+     published prototype — the slot renders its card instead and keeps the
+     same clock, so the mechanic is testable everywhere.
+     ===================================================================== */
+
+  const AdBreak = (function () {
+    let cursor = 0;
+    let live = false;
+
+    function nextAd() {
+      const a = AD_ROTATOR[cursor % AD_ROTATOR.length];
+      cursor++;
+      return a;
+    }
+
+    function paint(ad) {
+      $('adGlyph').textContent = ad.glyph;
+      $('adTitle').textContent = ad.title;
+      $('adBody').innerHTML = ad.body;
+      const cta = $('adCta');
+      cta.textContent = ad.cta;
+      cta.href = ad.href;
+      $('adTitle').style.color = ad.tint || '';
+    }
+
+    /** Try the video; resolve false the moment it is clear it will not play. */
+    function tryVideo(ad) {
+      const v = $('adVideo');
+      v.pause();
+      v.innerHTML = '';
+      if (!ad.sources || !ad.sources.length) { v.hidden = true; return Promise.resolve(false); }
+      ad.sources.forEach(function (src) {
+        const el = document.createElement('source');
+        el.src = src.src;
+        if (src.type) el.type = src.type;
+        v.appendChild(el);
+      });
+      v.hidden = false;
+      v.load();
+      return v.play().then(function () { return true; })
+        .catch(function () { v.hidden = true; return false; });
+    }
+
+    /**
+     * @param {{rewarded?: boolean, label?: string, reward?: number}} opts
+     * @returns {Promise<boolean>} true when the countdown ran to the end
+     */
+    function play(opts) {
+      opts = opts || {};
+      if (live) return Promise.resolve(false);
+      live = true;
+
+      const ad = nextAd();
+      paint(ad);
+      $('adLabel').textContent = opts.label || 'Advertisement';
+      $('adRewardNote').hidden = !opts.rewarded;
+      if (opts.rewarded) {
+        $('adRewardNote').textContent =
+          'Watch to the end for +' + money(opts.reward || AD_REWARD) + ' credits';
+      }
+
+      const closeBtn = $('adClose');
+      const bar = $('adBar');
+      closeBtn.disabled = true;
+      closeBtn.textContent = String(AD_COUNTDOWN_S);
+      bar.style.width = '0%';
+      $('adBreak').hidden = false;
+      tryVideo(ad);
+
+      return new Promise(function (resolve) {
+        const t0 = Date.now();
+        const total = AD_COUNTDOWN_S * 1000;
+        let done = false;
+
+        const tick = setInterval(function () {
+          const elapsed = Date.now() - t0;
+          const left = Math.max(0, Math.ceil((total - elapsed) / 1000));
+          bar.style.width = Math.min(100, (elapsed / total) * 100) + '%';
+          if (left > 0) {
+            closeBtn.textContent = String(left);
+            return;
+          }
+          clearInterval(tick);
+          done = true;
+          closeBtn.disabled = false;
+          closeBtn.textContent = '✕  Continue';
+        }, 200);
+
+        closeBtn.onclick = function () {
+          if (!done) return;              // the button is disabled until then
+          clearInterval(tick);
+          const v = $('adVideo');
+          v.pause();
+          v.innerHTML = '';
+          v.hidden = true;
+          $('adBreak').hidden = true;
+          closeBtn.onclick = null;
+          live = false;
+          resolve(true);
+        };
+      });
+    }
+
+    return {
+      play: play,
+      get isOpen() { return live; },
+      get rotator() { return AD_ROTATOR; },
+    };
+  })();
+
+  /** Rewarded view: credits land only after the countdown completes. */
+  async function watchForCredits() {
+    const ok = await AdBreak.play({ rewarded: true, label: 'Rewarded video' });
+    if (ok) grant(AD_REWARD, 'Watched an ad');
+    return ok;
+  }
+
+  /** Interstitial cadence. VIP never sees one; that is the whole product. */
+  async function maybeInterstitial() {
+    if (isVip() || S.userTier !== 'FREE') return;
+    if (S.spinsSinceAd < AD_EVERY_N_SPINS) return;
+    S.spinsSinceAd = 0;
+    await AdBreak.play({ label: 'Advertisement' });
+  }
+
+  /** Offered after a bonus resolves — the reward is doubled, not the stake. */
+  async function offerDouble(amount, what) {
+    if (isVip() || S.userTier !== 'FREE' || amount <= 0) return;
+    const ok = await AdBreak.play({
+      label: 'Double your ' + what,
+      rewarded: true,
+      reward: amount,
+    });
+    if (ok) grant(amount, 'Doubled ' + what);
+  }
+
+  /* =====================================================================
+     STORE — free first, paid second
+     ===================================================================== */
+
+  let countdownTimer = null;
+
+  function wheelReadyIn() {
+    const last = Number(lsGet(LS_WHEEL) || 0);
+    if (!last) return 0;
+    return Math.max(0, last + ECON2.cooldownMs - Date.now());
+  }
+
+  function spinWheelPrize() {
+    const total = WHEEL_WEIGHTS.reduce(function (a, b) { return a + b; }, 0);
+    let roll = Math.random() * total;
+    for (let i = 0; i < WHEEL_PRIZES.length; i++) {
+      roll -= WHEEL_WEIGHTS[i];
+      if (roll <= 0) return WHEEL_PRIZES[i];
+    }
+    return WHEEL_PRIZES[0];
+  }
+
+  function paintStore() {
+    const remaining = msUntilClaim();
+    const btn = $('dailyBtn');
+    if (remaining > 0) {
+      btn.disabled = true;
+      btn.textContent = 'Next in ' + fmtCountdown(remaining);
+      $('dailySub').textContent = 'Come back tomorrow for another ' +
+        money(dailyAmount()) + ' credits.';
+    } else {
+      btn.disabled = false;
+      btn.textContent = 'Claim ' + money(dailyAmount());
+      $('dailySub').textContent = isVip()
+        ? 'Free, every day. VIP doubles it.'
+        : 'Free, every day. No purchase needed.';
+    }
+
+    // Free rewards.
+    $('adBtn').disabled = isVip();
+    $('adSub').textContent = isVip()
+      ? 'Ad-free — you own it'
+      : '+' + money(AD_REWARD) + ' credits';
+    const wheelLeft = wheelReadyIn();
+    $('wheelBtn').disabled = wheelLeft > 0;
+    $('wheelSub').textContent = wheelLeft > 0
+      ? fmtCountdown(wheelLeft)
+      : money(WHEEL_PRIZES[0]) + ' – ' + money(WHEEL_PRIZES[WHEEL_PRIZES.length - 1]);
+
+    // Vault card.
+    const vo = $('vaultOffer');
+    vo.hidden = !vaultFull();
+    $('voAmount').textContent = money(S.vault);
+    $('voPrice').textContent = VAULT.price;
+
+    paintBundles();
+
+    const bits = [money(dailyAmount()) + ' credits is about ' +
+      Math.floor(dailyAmount() / totalBet()) + ' spins at your current bet.'];
+    if (S.triggers > 0) bits.push(S.triggers + ' free feature trigger' + (S.triggers === 1 ? '' : 's') + ' ready.');
+    if (boostLeftMs() > 0) bits.push('2× wins for ' + fmtCountdown(boostLeftMs()) + '.');
+    $('storeSpins').textContent = bits.join(' ');
+  }
+
+  function paintBundles() {
+    const starterUsed = lsGet(LS_STARTER) === '1';
+    $('bundles').innerHTML = BUNDLES.map(function (b) {
+      const spent = (b.once && starterUsed) || (b.vip && isVip());
+      return '<button class="bundle" data-id="' + b.id + '" type="button"' +
+        (spent ? ' disabled style="opacity:.42;cursor:default"' : '') + '>' +
+        (b.tag ? '<span class="bundle-tag">' + b.tag + '</span>' : '') +
+        '<span class="bundle-credits">' + b.credits.toLocaleString('en-US') + '</span>' +
+        '<span class="bundle-label">CREDITS</span>' +
+        '<span class="bundle-price">' + (spent ? 'OWNED' : b.price) + '</span>' +
+        '<span class="bundle-note">' + b.note + '</span>' +
+        '</button>';
+    }).join('');
+
+    document.querySelectorAll('.bundle').forEach(function (el) {
+      el.addEventListener('click', function () {
+        if (el.disabled) return;
+        const b = BUNDLES.filter(function (x) { return x.id === el.dataset.id; })[0];
+        purchase(b, 'Simulated purchase');
+        closeStore();
+      });
+    });
+  }
+
+  function openStore() {
+    $('ovStore').hidden = false;
+    paintStore();
+    clearInterval(countdownTimer);
+    countdownTimer = setInterval(paintStore, 1000);
+  }
+  function closeStore() {
+    $('ovStore').hidden = true;
+    clearInterval(countdownTimer);
+  }
+
+  $('vaultOffer').addEventListener('click', function () {
+    events.emit('PURCHASE_COMPLETE', { tier: 'vault', price: VAULT.price });
+    crackVault();
+  });
+
+  $('adBtn').addEventListener('click', function () {
+    if (isVip()) return;
+    closeStore();
+    watchForCredits().then(function () { openStore(); });
+  });
+
+  $('wheelBtn').addEventListener('click', function () {
+    if (wheelReadyIn() > 0) return;
+    lsSet(LS_WHEEL, String(Date.now()));
+    const prize = spinWheelPrize();
+    grant(prize, 'Daily wheel');
+    callout('Daily wheel — ' + money(prize) + '!');
+    coinShower(Math.round(40 * FEEL.particles));
+    paintStore();
+  });
+
+  $('dailyBtn').addEventListener('click', function () {
+    if (msUntilClaim() > 0) return;
+    lsSet(LS_CLAIM, String(Date.now()));
+    grant(dailyAmount(), 'Daily credits');
+    paintStore();
+    closeStore();
+  });
+
+  $('storeBtn').addEventListener('click', openStore);
+  $('storeClose').addEventListener('click', closeStore);
+
+  /* =====================================================================
+     NEAR-MISS RESCUE — offered only where momentum would actually be lost
+     ===================================================================== */
+
+  /** Two of three scatters showing, a half-full cash meter, or mid-feature. */
+  function rescueWorthy() {
+    return S.lastScatters === 2 ||
+      S.cashCollected >= CASH_METER_MAX / 2 ||
+      S.respins > 0 ||
+      S.inFreeSpins;
+  }
+
+  function rescueReason() {
+    if (S.lastScatters === 2) return 'Two fireballs on screen — one more triggers the feature.';
+    if (S.respins > 0 || S.inFreeSpins) return 'You are mid-feature. Do not leave it here.';
+    return 'Your cash meter is ' + S.cashCollected + '/' + CASH_METER_MAX + '. Almost there.';
+  }
+
+  function showRescue() {
+    $('rescueBody').textContent = rescueReason();
+    $('rescueBuy').textContent = RESCUE.credits.toLocaleString('en-US') + ' credits — ' + RESCUE.price;
+    $('ovRescue').hidden = false;
+  }
+  function hideRescue() { $('ovRescue').hidden = true; }
+
+  $('rescueBuy').addEventListener('click', function () {
+    hideRescue();
+    purchase(RESCUE, 'Rescue pack');
+  });
+  $('rescueSkip').addEventListener('click', function () {
+    hideRescue();
+    openStore();
+  });
+
+  /**
+   * What happens when the balance will not cover a spin. Order matters: the
+   * paid offer is only shown where something real is about to be lost, the
+   * free tier is offered credits for attention, and everyone else lands in
+   * the store where the daily grant is the first thing on screen.
+   */
+  function handleDryOut() {
+    stopAuto();
+    $('spinHint').textContent = 'OUT OF CREDITS';
+    if (rescueWorthy()) {
+      say('Out of credits mid-feature.');
+      showRescue();
+      return;
+    }
+    if (S.userTier === 'FREE' && !S.reupOffered) {
+      S.reupOffered = true;
+      say('Out of credits. Watch a short ad to keep playing.');
+      watchForCredits().then(function (ok) { if (!ok) openStore(); });
+      return;
+    }
+    say('Out of credits. Claim your daily allotment or top up.');
+    openStore();
+  }
+
+  /* =====================================================================
+     EntryGate — access tier, chosen before the reels boot
+     ===================================================================== */
+
+  const EntryGate = (function () {
+    function choose(tier, quiet) {
+      $('entryGate').hidden = true;
+      setTier(tier);
+      S.balance = 0;
+      if (tier === 'VIP') {
+        events.emit('PURCHASE_COMPLETE', { tier: VIP_GATE.id, price: VIP_GATE.price, credits: VIP_GATE.credits });
+        grant(VIP_GATE.credits / CREDITS_PER_UNIT, 'Ad-free VIP', quiet);
+      } else {
+        grant(FREE_GATE_CREDITS / CREDITS_PER_UNIT, 'Welcome credits', quiet);
+      }
+      lsSet(LS_CLAIM, String(Date.now()));
+      $('spinHint').textContent = 'PRESS SPIN';
+    }
+
+    function show() { $('entryGate').hidden = false; }
+
+    $('gateFree').addEventListener('click', function () { choose('FREE'); });
+    $('gateVip').addEventListener('click', function () { choose('VIP'); });
+
+    return { show: show, choose: choose };
+  })();
+
+  /* =====================================================================
+     FEEL BENCH — presets, knobs, and the measured rhythm of the last spin
+     ===================================================================== */
+
+  const BEAT_COLORS = {
+    'spin-up': '#2F6C9E', reels: '#F2B10E', settle: '#8FA7BC',
+    pay: '#3FC46A', idle: '#E0359B',
+  };
+
+  function drawRuler() {
+    const el = $('fdRuler');
+    if (!el || beats.length < 2) return;
+    const t0 = beats[0].at;
+    const total = beats[beats.length - 1].at - t0;
+    if (total <= 0) return;
+    el.innerHTML = beats.slice(1).map(function (b, i) {
+      const prev = beats[i];
+      const left = ((prev.at - t0) / total) * 100;
+      const width = ((b.at - prev.at) / total) * 100;
+      return '<div class="fd-row">' +
+        '<span class="fd-name">' + b.label + '</span>' +
+        '<span class="fd-track"><span class="fd-bar" style="left:' + left +
+        '%;width:' + width + '%;background:' + (BEAT_COLORS[b.label] || '#8FA7BC') + '"></span></span>' +
+        '<span class="fd-ms">' + Math.round(b.at - prev.at) + '</span></div>';
+    }).join('');
+    $('fdTotal').textContent = 'TAP → IDLE: ' + Math.round(total) + ' MS';
+  }
+
+  const PRESETS = {
+    // Fast enough for grinding autoplay; the rhythm is still legible.
+    snappy:   { spinMs: 260, staggerMs: 90,  anticipateMs: 420, settleMs: 140, winLineMs: 420, tallyMs: 900 },
+    default:  { spinMs: 520, staggerMs: 160, anticipateMs: 700, settleMs: 320, winLineMs: 900, tallyMs: 1600 },
+    // Long anticipation and a slow tally — how a high-limit machine sells a hit.
+    dramatic: { spinMs: 900, staggerMs: 280, anticipateMs: 1600, settleMs: 520, winLineMs: 1300, tallyMs: 2800 },
+  };
+
+  const KNOBS = [
+    ['kSpin', 'vSpin', 'spinMs'],
+    ['kStagger', 'vStagger', 'staggerMs'],
+    ['kAnt', 'vAnt', 'anticipateMs'],
+    ['kSettle', 'vSettle', 'settleMs'],
+    ['kWinLine', 'vWinLine', 'winLineMs'],
+    ['kTally', 'vTally', 'tallyMs'],
+  ];
+
+  function paintKnobs() {
+    KNOBS.forEach(function (k) {
+      $(k[0]).value = FEEL[k[2]];
+      $(k[1]).textContent = FEEL[k[2]];
+    });
+  }
+
+  function applyPreset(name) {
+    Object.assign(FEEL, PRESETS[name]);
+    paintKnobs();
+
+    document.querySelectorAll('.fd-preset').forEach(function (b) {
+      b.classList.toggle('is-on', b.dataset.preset === name);
+    });
+    say('Feel preset: ' + name + '.');
+  }
+
+  function markCustom() {
+    document.querySelectorAll('.fd-preset').forEach(function (b) { b.classList.remove('is-on'); });
+  }
+
+  KNOBS.forEach(function (k) {
+    $(k[0]).addEventListener('input', function (e) {
+      FEEL[k[2]] = Number(e.target.value);
+      $(k[1]).textContent = e.target.value;
+      markCustom();
+    });
+  });
+  document.querySelectorAll('.fd-preset').forEach(function (b) {
+    b.addEventListener('click', function () { applyPreset(b.dataset.preset); });
+  });
+  $('kParticles').addEventListener('input', function (e) {
+    FEEL.particles = Number(e.target.value) / 100;
+    $('vParticles').textContent = e.target.value + '%';
+  });
+  $('kSound').addEventListener('change', function (e) {
+    FEEL.sound = e.target.checked;
+    if (FEEL.sound) { cue('reelStop', 2); callout('Spin and win!'); }
+  });
+  $('kVoice').addEventListener('change', function (e) {
+    FEEL.voice = e.target.checked;
+    if (FEEL.voice) callout('Spin and win!');
+  });
+  $('kHaptics').addEventListener('change', function (e) { FEEL.haptics = e.target.checked; });
+
+  const feelDrawer = $('feelDrawer');
+  $('feelBtn').addEventListener('click', function () {
+    const open = !feelDrawer.classList.contains('is-open');
+    feelDrawer.classList.toggle('is-open', open);
+    $('feelBtn').setAttribute('aria-expanded', String(open));
+  });
+  $('feelClose').addEventListener('click', function () {
+    feelDrawer.classList.remove('is-open');
+    $('feelBtn').setAttribute('aria-expanded', 'false');
+  });
+
+  /* =====================================================================
+     WIRING
+     ===================================================================== */
+
+  $('spinBtn').addEventListener('click', function () {
+    if (S.autoRemaining > 0) { stopAuto(); return; }
+    doSpin();
+  });
+
+  $('denomSel').addEventListener('change', function (e) {
+    S.denom = parseFloat(e.target.value);
+    paintMeters();
+  });
+  $('betUp').addEventListener('click', function () {
+    S.betLevel = Math.min(S.maxBetLevel, S.betLevel + 1); paintMeters();
+  });
+  $('betDown').addEventListener('click', function () {
+    S.betLevel = Math.max(1, S.betLevel - 1); paintMeters();
+  });
+  $('betMax').addEventListener('click', function () {
+    S.betLevel = S.maxBetLevel; paintMeters();
+  });
+
+  document.querySelectorAll('.ctl.auto').forEach(function (b) {
+    b.addEventListener('click', function () {
+      const n = Number(b.dataset.n);
+      if (S.autoRemaining > 0 && S.autoTotal === n) { stopAuto(); return; }
+      S.autoTotal = n;
+      S.autoRemaining = n;
+      paintAuto();
+      if (stateName === 'IDLE') doSpin();
+    });
+  });
+
+  /** Starter-pack triggers are spent before credits are. */
+  function spendTrigger() {
+    if (S.triggers <= 0) return false;
+    S.triggers--;
+    lsSet(LS_TRIGGERS, String(S.triggers));
+    return true;
+  }
+
+  $('buyFree').addEventListener('click', function () {
+    if (!idleForInput()) return;
+    const cost = totalBet() * BUY_FREE_X;
+    if (spendTrigger()) {
+      say('Free feature trigger used — ' + S.triggers + ' left.');
+    } else {
+      if (S.balance < cost) return;
+      S.balance -= cost;
+      say('Bought free spins for ' + money(cost));
+    }
+    S.boughtFeature = 'free';
+    paintMeters();
+    doSpin({ prepaid: true });
+  });
+  $('buyHold').addEventListener('click', function () {
+    if (!idleForInput()) return;
+    const cost = totalBet() * BUY_HOLD_X;
+    if (spendTrigger()) {
+      say('Free feature trigger used — ' + S.triggers + ' left.');
+    } else {
+      if (S.balance < cost) return;
+      S.balance -= cost;
+      say('Bought Hold and Win for ' + money(cost));
+    }
+    S.boughtFeature = 'hold';
+    paintMeters();
+    doSpin({ prepaid: true });
+  });
+
+  // Jackpots creep even while idle, the way a linked bank does.
+  setInterval(function () {
+    TIERS.forEach(function (t) { S.jackpots[t] += JACKPOT_RATE[t] * 0.35; });
+    paintJackpots();
+  }, 1200);
+
+  /* ---------- First paint -------------------------------------------------- */
+
+  for (let r = 0; r < 5; r++) paintReel(r, drawStop(r), null);
+  const h0 = cellHeight();
+  for (let r = 0; r < 5; r++) stripEls[r].style.transform = 'translateY(' + (-PAD * h0) + 'px)';
+
+  // Restore the saved balance. A first run has none — the entry gate grants
+  // the opening stake, because the tier is what decides how big it is.
+  const returning = (function () {
+    const saved = lsGet(LS_BALANCE);
+    if (saved === null || isNaN(Number(saved))) return false;
+    S.balance = Number(saved);
+    return true;
+  })();
+
+  (function () {
+    const v = lsGet(LS_VAULT);
+    if (v !== null && !isNaN(Number(v))) S.vault = Math.min(VAULT.capacity, Number(v));
+  })();
+
+  /* ---- Access tier + carried perks ---------------------------------------
+     The tier decides whether this player ever sees an ad, so it is restored
+     before the first paint and the gate only appears when there is nothing
+     to restore. ?tier=free / ?tier=vip skips the gate for testing. */
+  (function () {
+    S.triggers = Number(lsGet(LS_TRIGGERS) || 0) || 0;
+    S.boostUntil = Number(lsGet(LS_BOOST) || 0) || 0;
+
+    const forced = (/[?&]tier=(free|vip)/i.exec(location.search) || [])[1];
+    const saved = forced ? forced.toUpperCase() : lsGet(LS_TIER);
+    if (saved !== 'FREE' && saved !== 'VIP') {
+      EntryGate.show();               // choose() sets the tier and the stake
+    } else if (returning) {
+      setTier(saved);                 // balance already restored
+    } else {
+      EntryGate.choose(saved, true);  // known tier, fresh wallet, no gesture
+    }
+  })();
+
+  paintMachine();
+  paintMeters();
+  paintCashMeter();
+  paintVault();
+  paintJackpots();
+  paintAuto();
+
+  paintKnobs();
+
+  /* ---------- Dev surface gate --------------------------------------------
+     The feel bench and the state readout are build tools, not player UI.
+     They stay hidden unless the URL says ?dev=1 or you press and hold the
+     machine name for a second and a half — a gesture that works on a phone
+     and that no player will find by accident. */
+  const devbarEl = $('devbar');
+  function revealDev() {
+    if (!devbarEl.hidden) return;
+    devbarEl.hidden = false;
+    say('Developer tools shown.');
+  }
+  if (/[?&]dev=1/.test(location.search)) revealDev();
+
+  (function () {
+    const name = document.querySelector('.machine-name');
+    let timer = null;
+    const start = function () { timer = window.setTimeout(revealDev, 1500); };
+    const cancel = function () { window.clearTimeout(timer); };
+    name.addEventListener('pointerdown', start);
+    ['pointerup', 'pointerleave', 'pointercancel'].forEach(function (ev) {
+      name.addEventListener(ev, cancel);
+    });
+    name.style.cursor = 'default';
+    name.style.userSelect = 'none';
+  })();
+
+  // Exposed for the scaffold's own test harness and for wiring a real server.
+  window.__cabinet = {
+    get state() { return stateName; },
+    can: can,
+    machine: MACHINE,
+    evaluate: evaluate,
+    FEEL: FEEL,
+    presets: PRESETS,
+    beats: beats,
+    drawGrid: drawGrid,
+    drawStop: drawStop,
+    paylines: PAYLINES,
+    symbols: SYMBOLS,
+    S: S,
+    spin: doSpin,
+
+    // Monetisation surface, exposed for the harness and for a native wrapper.
+    events: events,
+    bundles: BUNDLES,
+    rescue: RESCUE,
+    vaultCfg: VAULT,
+    ads: AD_ROTATOR,
+    adBreak: AdBreak,
+    adEveryN: AD_EVERY_N_SPINS,
+    gate: EntryGate,
+    econ: ECON2,
+    wheel: { prizes: WHEEL_PRIZES, weights: WHEEL_WEIGHTS },
+    isVip: function () { return isVip(); },
+    winMult: function () { return winMult(); },
+    dailyAmount: function () { return dailyAmount(); },
+    rescueWorthy: function () { return rescueWorthy(); },
+    openStore: openStore,
+  };
+})();
+</script>
