@@ -1,15 +1,26 @@
 import { chromium } from 'playwright';
 const fails=[]; const ok=(n,c,x='')=>{console.log(`${c?'PASS':'FAIL'}  ${n}${x?' — '+x:''}`); if(!c)fails.push(n);};
-const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium-1194/chrome-linux/chrome' });
+const b = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {});
 const ctx = await b.newContext({ viewport:{width:1000,height:900}, deviceScaleFactor:2 });
 const p = await ctx.newPage();
 const errs=[], warns=[];
 p.on('pageerror',e=>errs.push(e.message));
 p.on('console',m=>{ if(m.type()==='error'&&!/favicon/i.test(m.location()?.url??''))errs.push(m.text());
                     if(m.type()==='warning'&&/machine/.test(m.text()))warns.push(m.text()); });
+// Every modal here blocks the round on a real click, so the suite has to stand
+// in for the player. addInitScript rather than evaluate: the reload test below
+// navigates, and an interval installed on the old document dies with it.
+// #adClose matters as much as the win overlays — a Hold & Win on the FREE tier
+// ends in offerDouble(), which plays a rewarded ad and holds the machine in
+// HOLD_END until the ad is dismissed.
+await p.addInitScript(() => { setInterval(() => {
+  for (const id of ['ovBigBtn','ovHoldBtn','ovFeatureBtn']) {
+    const el = document.getElementById(id); const ov = el && el.closest('.overlay');
+    if (ov && !ov.hidden) el.click(); }
+  const ad = document.getElementById('adBreak'), adX = document.getElementById('adClose');
+  if (ad && !ad.hidden && adX && !adX.disabled) adX.click();
+}, 100); });
 await p.goto('http://127.0.0.1:4500/index.html?tier=free',{waitUntil:'networkidle'});
-await p.evaluate(() => { setInterval(() => { for (const id of ['ovBigBtn','ovHoldBtn','ovFeatureBtn']) {
-  const ov = document.getElementById(id).closest('.overlay'); if (ov && !ov.hidden) document.getElementById(id).click(); } }, 100); });
 
 const num = async sel => Number((await p.locator(sel).textContent()).replace(/[^\d]/g,''));
 

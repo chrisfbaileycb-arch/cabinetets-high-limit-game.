@@ -42,6 +42,14 @@ npm run test:ads     # 27 checks — entry gate, rewarded video, rotation, skip 
 npm run test:feel    # 12 checks — presets, knobs, measured timing spread
 ```
 
+The suites use whichever Chromium `npm install` pulled down. If you are on a
+machine that keeps its browser somewhere else — a container with a pre-baked
+Chromium, a CI image — point them at it instead:
+
+```bash
+CHROMIUM_PATH=/path/to/chrome npm run test:smoke
+```
+
 A build that fails any of them should not ship. Several of these exist because
 something was genuinely broken and only measurement caught it — see below.
 
