@@ -1,7 +1,7 @@
 import { chromium } from 'playwright';
 const fails = [];
 const ok = (n, c, x='') => { console.log(`${c?'PASS':'FAIL'}  ${n}${x?' — '+x:''}`); if(!c) fails.push(n); };
-const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium-1194/chrome-linux/chrome' });
+const b = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {});
 const ctx = await b.newContext({ viewport: { width: 1000, height: 800 }, deviceScaleFactor: 2 });
 const p = await ctx.newPage();
 const errs = [], warns = [];
